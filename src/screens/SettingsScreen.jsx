@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { STATUS_ORDER } from '../constants'
+import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCSV } from '../lib/promoJobs'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
 // whether the phone is running the build that was just deployed, or an older
@@ -257,7 +258,7 @@ function StatusEditor({ statusConfig, statusLabels, onChange }) {
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
-export default function SettingsScreen({ jobs, customers, settings, updateSettings }) {
+export default function SettingsScreen({ jobs, customers, settings, updateSettings, refresh }) {
   const [exporting, setExporting] = useState(null)
 
   // ── Web traffic reset ───────────────────────────────────────────────────────
@@ -317,6 +318,92 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
       })))
     )
     setTimeout(() => setExporting(null), 1000)
+  }
+
+  // ── Promo jobs: export, delete outright, put back ──────────────────────────
+  const [promoJobs, setPromoJobs] = useState(null)   // null = loading
+  const [promoReady, setPromoReady] = useState(true) // false = migration not run
+  const [promoBusy, setPromoBusy] = useState(null)   // 'export' | 'delete' | 'import'
+  const [promoArmed, setPromoArmed] = useState(false)
+  const [promoMsg, setPromoMsg] = useState(null)
+  const [promoReload, setPromoReload] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchPromoJobs()
+      .then(js => { if (!cancelled) { setPromoJobs(js); setPromoReady(true) } })
+      .catch(() => { if (!cancelled) { setPromoJobs([]); setPromoReady(false) } })
+    return () => { cancelled = true }
+  }, [promoReload])
+
+  useEffect(() => {                 // never leave the delete armed
+    if (!promoArmed) return
+    const t = setTimeout(() => setPromoArmed(false), 8000)
+    return () => clearTimeout(t)
+  }, [promoArmed])
+
+  const promoCount = promoJobs?.length ?? 0
+  const promoValue = (promoJobs ?? []).reduce((t, j) => t + jobValue(j), 0)
+  const promoArchived = (promoJobs ?? []).filter(j => j.archived).length
+
+  function downloadPromoCSV(list) {
+    const blob = new Blob([toCSV(toRows(list))], { type: 'text/csv' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `flowstate-promo-jobs-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  function exportPromo() {
+    if (!promoCount) return
+    setPromoBusy('export')
+    setPromoMsg(null)
+    downloadPromoCSV(promoJobs)
+    setTimeout(() => setPromoBusy(null), 800)
+  }
+
+  // Two taps, and the first one writes the file. Once the second tap lands
+  // that CSV is the only copy there is.
+  function armPromoDelete() {
+    if (!promoCount) return
+    downloadPromoCSV(promoJobs)
+    setPromoMsg(null)
+    setPromoArmed(true)
+  }
+
+  async function runPromoDelete() {
+    setPromoBusy('delete')
+    try {
+      const { jobs: n } = await deletePromoJobs(promoJobs.map(j => j.id))
+      setPromoMsg(`Deleted ${n} promo job${n === 1 ? '' : 's'}`)
+      setPromoReload(v => v + 1)
+      await refresh?.()
+    } catch (e) {
+      setPromoMsg(`Could not delete: ${e.message}`)
+    } finally {
+      setPromoBusy(null)
+      setPromoArmed(false)
+    }
+  }
+
+  async function importPromo(file) {
+    if (!file) return
+    setPromoBusy('import')
+    setPromoMsg(null)
+    try {
+      const { imported, skipped, units } = await importPromoCSV(await file.text())
+      setPromoMsg(
+        `Imported ${imported} job${imported === 1 ? '' : 's'}, ${units} unit${units === 1 ? '' : 's'}` +
+        (skipped ? ` · ${skipped} already here, left alone` : '')
+      )
+      setPromoReload(v => v + 1)
+      await refresh?.()
+    } catch (e) {
+      setPromoMsg(`Could not import: ${e.message}`)
+    } finally {
+      setPromoBusy(null)
+    }
   }
 
   function exportCustomers() {
@@ -421,6 +508,77 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
             {exporting === 'customers' ? <span className="text-xs text-green-600 font-medium">Downloading…</span>
               : <svg viewBox="0 0 24 24" className="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>}
           </button>
+          {/* ── Promo jobs ───────────────────────────────────────────── */}
+          {!promoReady ? (
+            <div className="px-4 py-3.5 border-t border-slate-50">
+              <p className="text-sm font-medium text-slate-400">Promo Jobs</p>
+              <p className="text-xs text-slate-400">Run supabase-promo.sql to enable</p>
+            </div>
+          ) : (
+            <>
+              <button onClick={exportPromo} disabled={!promoCount || promoBusy === 'export'}
+                className="w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 active:bg-slate-50 disabled:opacity-50">
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-slate-800">Export Promo Jobs</p>
+                  <p className="text-xs text-slate-400">
+                    {promoJobs === null
+                      ? 'Counting…'
+                      : promoCount === 0
+                        ? 'None flagged'
+                        : `${promoCount} job${promoCount === 1 ? '' : 's'} · £${promoValue.toFixed(0)}` +
+                          (promoArchived ? ` · ${promoArchived} archived` : '')}
+                  </p>
+                </div>
+                {promoBusy === 'export'
+                  ? <span className="text-xs text-green-600 font-medium">Downloading…</span>
+                  : <svg viewBox="0 0 24 24" className="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>}
+              </button>
+
+              <button
+                onClick={() => (promoArmed ? runPromoDelete() : armPromoDelete())}
+                disabled={!promoCount || promoBusy === 'delete'}
+                className={`w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 disabled:opacity-50 ${
+                  promoArmed ? 'bg-red-50 active:bg-red-100' : 'active:bg-slate-50'
+                }`}
+              >
+                <div className="flex-1">
+                  <p className={`text-sm font-medium ${promoArmed ? 'text-red-600' : 'text-slate-800'}`}>
+                    {promoArmed
+                      ? `Tap again to delete ${promoCount} promo job${promoCount === 1 ? '' : 's'} — this cannot be undone`
+                      : 'Delete All Promo Jobs'}
+                  </p>
+                  <p className={`text-xs ${promoArmed ? 'text-red-400' : 'text-slate-400'}`}>
+                    {promoArmed
+                      ? 'CSV saved to your downloads — that file is the only way back'
+                      : 'Saves the CSV first, then removes them from every report'}
+                  </p>
+                </div>
+                {promoBusy === 'delete'
+                  ? <span className="text-xs text-red-500 font-medium">Deleting…</span>
+                  : <svg viewBox="0 0 24 24" className={`w-4 h-4 ${promoArmed ? 'text-red-400' : 'text-slate-300'}`} fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" /></svg>}
+              </button>
+
+              <label className="w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 active:bg-slate-50 cursor-pointer">
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-slate-800">Import Promo Jobs</p>
+                  <p className="text-xs text-slate-400">
+                    {promoBusy === 'import' ? 'Importing…' : 'From a promo CSV this app wrote'}
+                  </p>
+                </div>
+                <svg viewBox="0 0 24 24" className="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M7.5 7.5 12 3m0 0 4.5 4.5M12 3v13.5" /></svg>
+                <input type="file" accept=".csv,text/csv" className="hidden"
+                  disabled={promoBusy === 'import'}
+                  onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; importPromo(f) }} />
+              </label>
+
+              {promoMsg && (
+                <p className={`px-4 pb-3 text-xs ${promoMsg.startsWith('Could not') ? 'text-red-500' : 'text-green-600'}`}>
+                  {promoMsg}
+                </p>
+              )}
+            </>
+          )}
+
           <button
             onClick={() => (armed ? resetTraffic() : setArmed(true))}
             disabled={clearing || events === 0 || events === null}

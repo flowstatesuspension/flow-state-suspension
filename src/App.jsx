@@ -197,7 +197,7 @@ function MainApp() {
         {activeTab === 'dashboard' && <DashboardScreen {...data} settings={enrichedSettings} refresh={data.refresh} {...timerProps} {...todoProps} />}
         {activeTab === 'autobook'  && <AutoBookScreen  {...data} settings={enrichedSettings} {...timerProps} />}
         {activeTab === 'analytics' && <AnalyticsScreen {...data} settings={enrichedSettings} />}
-        {activeTab === 'settings'  && <SettingsScreen  jobs={data.jobs} customers={data.customers} settings={enrichedSettings} updateSettings={updateSettings} />}
+        {activeTab === 'settings'  && <SettingsScreen  jobs={data.jobs} customers={data.customers} settings={enrichedSettings} updateSettings={updateSettings} refresh={data.refresh} />}
       </div>
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab}
         badges={{ autobook: data.bookingRequests?.filter(r => r.status === 'pending').length || 0 }} />
