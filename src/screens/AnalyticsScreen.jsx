@@ -37,8 +37,8 @@ const NAV_SECTIONS = [
   { label: 'Revenue',      id: 'section-revenue' },
   { label: 'Forecast',     id: 'section-forecast' },
   { label: 'Service Time', id: 'section-service-time' },
-  { label: 'Jobs',         id: 'section-jobs' },
   { label: 'Promo',        id: 'section-promo' },
+  { label: 'Jobs',         id: 'section-jobs' },
   { label: 'Customers',    id: 'section-customers' },
   { label: 'Web Traffic',  id: 'section-traffic' },
   { label: 'Brands',       id: 'section-brands' },
@@ -1982,39 +1982,6 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
           <Insight text={forecastInsight()} />
         </Section>
 
-        {/* ── JOB VOLUME ── */}
-        <Section title="Job Volume" id="section-jobs">
-          <div className="grid grid-cols-3 gap-2 mb-3">
-            <KPICard value={jobs.length} label="Total Jobs" accentColor="#64748b"
-              tip="Every job ever created — includes active, completed, and on-hold." />
-            <KPICard value={activeJobs.length} label="Active" accentColor="#f97316"
-              tip="Jobs with at least one unit not yet marked complete." />
-            <KPICard value={completedJobs.length} label="Completed" accentColor="#22c55e"
-              tip="Jobs where every unit is marked complete." />
-          </div>
-          <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-semibold text-slate-700">Jobs Booked per Month</p>
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-bold text-slate-700">{thisMonth.jobCount}</span>
-                <DeltaBadge current={thisMonth.jobCount} previous={lastMonth.jobCount} />
-              </div>
-            </div>
-            <LineChart series={jobsSeries} color="#38bdf8" valueFormat={v => String(v)} todayIdx={thisMonthIdxInYear} />
-          </div>
-          <div className="grid grid-cols-2 gap-2 mt-2">
-            <KPICard value={avgUnitsPerJob.toFixed(1)} label="Avg Units / Job" sub="bikes per booking"
-              tip="Total units ÷ total jobs — how many bikes a customer brings per visit on average." />
-            <KPICard
-              value={`${((completedJobs.length / Math.max(jobs.length, 1)) * 100).toFixed(0)}%`}
-              label="Completion Rate"
-              sub="jobs finished"
-              accentColor="#22c55e"
-              tip="Completed jobs ÷ all jobs — the proportion of work fully delivered." />
-          </div>
-          <Insight text={jobVolumeInsight()} />
-        </Section>
-
         {/* ── PROMO JOBS ── */}
         <Section title="Promo Jobs" id="section-promo">
           {promoMissing ? (
@@ -2072,6 +2039,39 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
               </div>
             </>
           )}
+        </Section>
+
+        {/* ── JOB VOLUME ── */}
+        <Section title="Job Volume" id="section-jobs">
+          <div className="grid grid-cols-3 gap-2 mb-3">
+            <KPICard value={jobs.length} label="Total Jobs" accentColor="#64748b"
+              tip="Every job ever created — includes active, completed, and on-hold." />
+            <KPICard value={activeJobs.length} label="Active" accentColor="#f97316"
+              tip="Jobs with at least one unit not yet marked complete." />
+            <KPICard value={completedJobs.length} label="Completed" accentColor="#22c55e"
+              tip="Jobs where every unit is marked complete." />
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-sm font-semibold text-slate-700">Jobs Booked per Month</p>
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-bold text-slate-700">{thisMonth.jobCount}</span>
+                <DeltaBadge current={thisMonth.jobCount} previous={lastMonth.jobCount} />
+              </div>
+            </div>
+            <LineChart series={jobsSeries} color="#38bdf8" valueFormat={v => String(v)} todayIdx={thisMonthIdxInYear} />
+          </div>
+          <div className="grid grid-cols-2 gap-2 mt-2">
+            <KPICard value={avgUnitsPerJob.toFixed(1)} label="Avg Units / Job" sub="bikes per booking"
+              tip="Total units ÷ total jobs — how many bikes a customer brings per visit on average." />
+            <KPICard
+              value={`${((completedJobs.length / Math.max(jobs.length, 1)) * 100).toFixed(0)}%`}
+              label="Completion Rate"
+              sub="jobs finished"
+              accentColor="#22c55e"
+              tip="Completed jobs ÷ all jobs — the proportion of work fully delivered." />
+          </div>
+          <Insight text={jobVolumeInsight()} />
         </Section>
 
         {/* ── UNITS VOLUME ── */}
