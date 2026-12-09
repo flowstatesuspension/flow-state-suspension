@@ -2,6 +2,17 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { toE164 } from '../lib/phone'
 
+// A column PostgREST's schema cache doesn't know comes back as PGRST204; one
+// the database itself rejects comes back as 42703. Either means the migration
+// that adds it hasn't been run.
+function isMissingColumn(error, name) {
+  if (!error) return false
+  const missing = error.code === '42703' ||
+    (error.code === 'PGRST204' && String(error.message || '').includes(name))
+  if (missing) console.warn(`[db] no "${name}" column yet — run the migration for it`)
+  return missing
+}
+
 export function useData() {
   const [jobs, setJobs] = useState([])
   const [customers, setCustomers] = useState([])
@@ -178,21 +189,33 @@ export function useData() {
       jobData.customer_id || null
     )
 
+    const fields = {
+      customer_id: customerId,
+      drop_off_date: jobData.drop_off_date,
+      pickup_date: jobData.pickup_date,
+      notes: jobData.notes,
+      promo: jobData.promo === true,
+    }
+    // promo arrived after the rest of the row. If supabase-promo.sql hasn't been
+    // run, saving a job must still work — losing the flag is a nuisance, losing
+    // the job is not acceptable.
+    const withoutPromo = ({ promo, ...rest }) => rest
+
     let jobId = jobData.id
     if (jobId) {
-      const { error } = await supabase
-        .from('jobs')
-        .update({ customer_id: customerId, drop_off_date: jobData.drop_off_date, pickup_date: jobData.pickup_date, notes: jobData.notes })
-        .eq('id', jobId)
+      let { error } = await supabase.from('jobs').update(fields).eq('id', jobId)
+      if (isMissingColumn(error, 'promo')) {
+        ({ error } = await supabase.from('jobs').update(withoutPromo(fields)).eq('id', jobId))
+      }
       if (error) throw error
     } else {
-      const { data, error } = await supabase
-        .from('jobs')
-        // Date.now() sits far above the backfilled range, so new jobs land at the
-        // bottom of the manual work order until they're dragged into place
-        .insert({ customer_id: customerId, drop_off_date: jobData.drop_off_date, pickup_date: jobData.pickup_date, notes: jobData.notes, sort_order: Date.now() })
-        .select('id')
-        .single()
+      // Date.now() sits far above the backfilled range, so new jobs land at the
+      // bottom of the manual work order until they're dragged into place
+      const row = { ...fields, sort_order: Date.now() }
+      let { data, error } = await supabase.from('jobs').insert(row).select('id').single()
+      if (isMissingColumn(error, 'promo')) {
+        ({ data, error } = await supabase.from('jobs').insert(withoutPromo(row)).select('id').single())
+      }
       if (error) throw error
       jobId = data.id
     }

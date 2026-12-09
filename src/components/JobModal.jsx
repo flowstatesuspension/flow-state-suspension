@@ -3,6 +3,7 @@ import { format, addDays, parseISO } from 'date-fns'
 import { STATUS_CONFIG, STATUS_ORDER } from '../constants'
 import { getEntriesForUnit, updateEntryDuration, deleteEntry, formatHMS } from '../lib/timeEntries'
 import { waLink } from '../lib/phone'
+import PromoFlag from './PromoFlag'
 
 const TODAY = format(new Date(), 'yyyy-MM-dd')
 
@@ -34,6 +35,7 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
     drop_off_date: job?.drop_off_date || TODAY,
     pickup_date: job?.pickup_date || defaultPickup,
     notes: job?.notes || '',
+    promo: job?.promo === true,
   })
   const [units, setUnits] = useState(
     job?.units?.length ? job.units.map(u => ({
@@ -205,6 +207,17 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
           </div>
         )}
 
+        {form.promo && (
+          <div className="shrink-0 flex items-center gap-2 px-4 py-2 bg-pink-500">
+            <svg viewBox="0 0 24 24" className="w-4 h-4 text-white shrink-0" fill="none" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 0 0 5.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 0 0 9.568 3Z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 6h.008v.008H6V6Z" />
+            </svg>
+            <span className="text-[11px] font-bold text-white uppercase tracking-widest">Promo</span>
+            <span className="text-[11px] text-pink-100">not charged</span>
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto scrollbar-none p-4 space-y-3">
           {error && <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm text-red-700">{error}</div>}
 
@@ -269,6 +282,33 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
 
           {/* Notes */}
           <textarea value={form.notes} onChange={e => setField('notes', e.target.value)} placeholder="Job notes…" rows={2} className="input w-full resize-none" />
+
+          {/* Promo — sponsored, giveaway, demo, prize */}
+          <button
+            type="button"
+            onClick={() => setField('promo', !form.promo)}
+            aria-pressed={form.promo}
+            className={`w-full flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+              form.promo ? 'border-pink-300 bg-pink-50' : 'border-slate-200 bg-white active:bg-slate-50'
+            }`}
+          >
+            <span className={`relative w-9 h-5 rounded-full shrink-0 transition-colors ${form.promo ? 'bg-pink-500' : 'bg-slate-200'}`}>
+              <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all ${form.promo ? 'left-[18px]' : 'left-0.5'}`} />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="flex items-center gap-2">
+                <span className={`text-sm font-semibold ${form.promo ? 'text-pink-700' : 'text-slate-700'}`}>Promo job</span>
+                {form.promo && <PromoFlag small />}
+              </span>
+              {/* The prices are what makes the report worth reading — say so
+                  here, where the temptation to zero them is one tap away. */}
+              <span className="block text-[11px] text-slate-400 mt-0.5">
+                {form.promo
+                  ? 'Keep the normal unit prices — that is what Analytics reports as given away'
+                  : 'Sponsored, giveaway, demo or prize work'}
+              </span>
+            </span>
+          </button>
 
           {/* Units */}
           <div>

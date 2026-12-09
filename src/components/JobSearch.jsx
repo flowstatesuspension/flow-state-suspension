@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { format, parseISO } from 'date-fns'
+import PromoFlag from './PromoFlag'
 
 // Job number, customer name, or a brand/model. Numbers win outright — a
 // customer quoting 10042 should land on that job, not a list of maybes.
@@ -99,8 +100,11 @@ export default function JobSearch({ jobs, requests = [], onPick, onClose }) {
                 {job.job_number ?? '—'}
               </span>
               <span className="flex-1 min-w-0">
-                <span className="block text-[13px] font-semibold text-slate-900 truncate">
-                  {job.customers?.name || '—'}
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[13px] font-semibold text-slate-900 truncate">
+                    {job.customers?.name || '—'}
+                  </span>
+                  {job.promo && <PromoFlag small />}
                 </span>
                 <span className="block text-[11px] text-slate-400 truncate">
                   {(job.units || []).map(u => [u.brand, u.model].filter(Boolean).join(' ')).join(' · ') || 'No units'}

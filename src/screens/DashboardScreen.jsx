@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { format, parseISO, differenceInDays, addDays, isToday, isTomorrow, startOfWeek, endOfWeek } from 'date-fns'
 import JobModal from '../components/JobModal'
+import PromoFlag from '../components/PromoFlag'
 
 // ── Todo row ──────────────────────────────────────────────────────────────────
 function TodoRow({ todo, onToggle, onEdit, onDelete }) {
@@ -124,7 +125,10 @@ function AlertPickerModal({ jobs, title, color, onSelect, onClose }) {
               className="w-full flex items-center gap-3 bg-slate-50 rounded-xl px-3 py-2.5 text-left active:bg-slate-100"
               style={{ borderLeft: `4px solid ${color}` }}>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold text-slate-900 truncate">{job.customers?.name || '—'}</p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">{job.customers?.name || '—'}</p>
+                  {job.promo && <PromoFlag small />}
+                </div>
                 <p className="text-xs text-slate-400 truncate">
                   {job.units?.map(u => `${u.brand} ${u.model}`).join(', ')}
                 </p>
@@ -244,7 +248,10 @@ function UpNextHero({ job, today, statusConfig, activeTimer, onStartTimer, onOpe
       </div>
 
       <button onClick={onOpen} className="w-full text-left active:opacity-70">
-        <p className="text-lg font-bold text-slate-900 leading-tight">{job.customers?.name || '—'}</p>
+        <div className="flex items-center gap-2 min-w-0">
+          <p className="text-lg font-bold text-slate-900 leading-tight truncate">{job.customers?.name || '—'}</p>
+          {job.promo && <PromoFlag />}
+        </div>
         {unitLine && <p className="text-[13px] text-slate-600 mt-0.5 font-medium">{unitLine}</p>}
         {job.notes && <p className="text-xs text-slate-400 mt-0.5 truncate">{job.notes}</p>}
       </button>
@@ -318,9 +325,12 @@ function CompactJobRow({ job, today, statusConfig, expanded, onToggle, onOpen, a
           {units.length}
         </span>
         <div className="flex-1 min-w-0">
-          <p className="text-[13px] font-semibold text-slate-900 leading-tight truncate">
-            {job.customers?.name || '—'}
-          </p>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <p className="text-[13px] font-semibold text-slate-900 leading-tight truncate">
+              {job.customers?.name || '—'}
+            </p>
+            {job.promo && <PromoFlag small />}
+          </div>
           <p className="text-[11px] text-slate-400 truncate">
             {unitLine}{days > 0 ? ` · ${days}d` : ''}
           </p>
@@ -445,9 +455,12 @@ function ScheduleRow({ job, label, sublabel, onClick, done, onToggleDone }) {
           </div>
         )}
         <div className="flex-1 min-w-0">
-          <p className={`text-sm font-semibold text-slate-800 truncate ${done ? 'line-through' : ''}`}>
-            {job.customers?.name || '—'}
-          </p>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <p className={`text-sm font-semibold text-slate-800 truncate ${done ? 'line-through' : ''}`}>
+              {job.customers?.name || '—'}
+            </p>
+            {job.promo && <PromoFlag small />}
+          </div>
           <p className="text-xs text-slate-400 truncate">
             {job.units?.map(u => `${u.brand} ${u.model}`).join(' · ')}
           </p>

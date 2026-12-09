@@ -5,6 +5,7 @@ import { format, parseISO, differenceInDays, startOfMonth, subMonths, endOfMonth
 import { STATUS_CONFIG, STATUS_ORDER } from '../constants'
 
 const DEFAULT_REVENUE_TARGET = 3000
+const PROMO_MONTHS = 12          // how far back the promo report reaches
 const BRAND_PALETTE = ['#3b82f6','#f97316','#22c55e','#a855f7','#ef4444','#eab308','#06b6d4','#ec4899']
 
 function jobTotal(job) {
@@ -37,6 +38,7 @@ const NAV_SECTIONS = [
   { label: 'Forecast',     id: 'section-forecast' },
   { label: 'Service Time', id: 'section-service-time' },
   { label: 'Jobs',         id: 'section-jobs' },
+  { label: 'Promo',        id: 'section-promo' },
   { label: 'Customers',    id: 'section-customers' },
   { label: 'Web Traffic',  id: 'section-traffic' },
   { label: 'Brands',       id: 'section-brands' },
@@ -1351,6 +1353,89 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
     // whoever edits the fetch next.
   }, [traffic, trafficPeriod])
 
+  // ── Promo jobs ───────────────────────────────────────────────────────────────
+  // Read from the database rather than the jobs prop: that prop drops archived
+  // jobs, and a record of work given away has to outlive the archive. See
+  // supabase-promo.sql for the column.
+  const [promoRows, setPromoRows] = useState(null)   // null = loading
+  const [promoMissing, setPromoMissing] = useState(false)
+
+  // Refetch when the promo jobs themselves change, not on every poll. The jobs
+  // prop is a fresh array every 30 seconds whether anything moved or not, so
+  // depending on it directly would re-run this query forever.
+  const promoSignature = useMemo(
+    () => jobs_raw
+      .filter(j => j.promo)
+      .map(j => `${j.id}:${j.drop_off_date}:${(j.units || []).reduce((t, u) => t + (parseFloat(u.price) || 0), 0)}`)
+      .join(','),
+    [jobs_raw]
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    async function fetchPromo() {
+      const { data, error } = await supabase
+        .from('jobs')
+        .select('id, drop_off_date, units(price)')
+        .eq('promo', true)
+        .order('drop_off_date', { ascending: false })
+      if (cancelled) return
+      // 42703 is the column not existing; PGRST204 is PostgREST's schema cache
+      // not knowing it yet. Either way the migration hasn't been run.
+      setPromoMissing(error?.code === '42703' || error?.code === 'PGRST204')
+      setPromoRows(error ? [] : (data ?? []))
+    }
+    fetchPromo()
+    return () => { cancelled = true }
+  }, [promoSignature])
+
+  const promo = useMemo(() => {
+    if (!promoRows) return null
+    const today = new Date()
+    const rows = promoRows.map(j => ({
+      date: j.drop_off_date || null,
+      value: (j.units || []).reduce((t, u) => t + (parseFloat(u.price) || 0), 0),
+    }))
+    const sum = list => list.reduce((t, r) => t + r.value, 0)
+
+    // Oldest first, so the table can simply be read backwards
+    const months = []
+    for (let i = PROMO_MONTHS - 1; i >= 0; i--) {
+      const start = startOfMonth(subMonths(today, i))
+      const end = endOfMonth(start)
+      const inMonth = rows.filter(r => r.date && parseISO(r.date) >= start && parseISO(r.date) <= end)
+      months.push({
+        key: format(start, 'yyyy-MM'),
+        label: format(start, 'MMM yyyy'),
+        count: inMonth.length,
+        value: sum(inMonth),
+      })
+    }
+
+    const windowStart = startOfMonth(subMonths(today, PROMO_MONTHS - 1))
+    const earlier = rows.filter(r => r.date && parseISO(r.date) < windowStart)
+    // Drop-off is required on the job form, but a row with none would vanish
+    // from every month and quietly unbalance the totals — counted separately.
+    const undated = rows.filter(r => !r.date)
+    const active = months.filter(m => m.count > 0)
+
+    return {
+      count: rows.length,
+      total: sum(rows),
+      avg: rows.length ? sum(rows) / rows.length : 0,
+      months,
+      active,
+      thisMonth: months[months.length - 1],
+      prevMonth: months[months.length - 2],
+      windowCount: months.reduce((t, m) => t + m.count, 0),
+      windowTotal: months.reduce((t, m) => t + m.value, 0),
+      maxMonthValue: Math.max(0, ...months.map(m => m.value)),
+      busiest: active.length ? active.reduce((b, m) => (m.value > b.value ? m : b)) : null,
+      earlier: { count: earlier.length, value: sum(earlier) },
+      undated: { count: undated.length, value: sum(undated) },
+    }
+  }, [promoRows])
+
   // ── Service time data ────────────────────────────────────────────────────────
   const [serviceTimeByModel, setServiceTimeByModel] = useState([])
 
@@ -1504,6 +1589,38 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
     if (avgUnitsPerJob >= 2) txt += `customers regularly bring multiple items — positive for revenue per visit.`
     else txt += `encouraging multi-unit bookings could meaningfully lift revenue per visit.`
     return txt
+  }
+
+  function promoInsight() {
+    if (!promo || promo.count === 0) {
+      return 'Nothing flagged as promo yet. Open a job, turn on Promo, and it carries a pink flag on its card and lands in this report.'
+    }
+    const money = n => `£${Math.round(n).toLocaleString()}`
+    const plural = n => (n !== 1 ? 's' : '')
+    const live = promo.active.length
+    let txt = ''
+
+    if (promo.windowCount === 0) {
+      txt += `No promo jobs dated in the last 12 months. `
+    } else if (promo.windowTotal === 0) {
+      // The one mistake that makes this whole report useless, called out where
+      // it will be noticed rather than left as a silent row of zeroes.
+      txt += `${promo.windowCount} promo job${plural(promo.windowCount)} in the last 12 months, all with their unit prices at zero — leave the normal price on a promo job and this tells you what the work was worth. `
+    } else {
+      txt += `${money(promo.windowTotal)} of work given away across ${promo.windowCount} job${plural(promo.windowCount)} in the last 12 months, spread over ${live} month${plural(live)} — about ${money(promo.windowTotal / live)} in each of those. `
+      if (promo.busiest) txt += `${promo.busiest.label} was the heaviest at ${money(promo.busiest.value)}. `
+    }
+
+    if (promo.total > 0) txt += `A promo job averages ${money(promo.avg)}. `
+    if (promo.earlier.count > 0) {
+      txt += `${promo.earlier.count} earlier job${plural(promo.earlier.count)} worth ${money(promo.earlier.value)} sit${promo.earlier.count === 1 ? 's' : ''} before this window. `
+    }
+    // Said plainly because the Revenue section above does not know about promo
+    // work, and the two figures will be compared sooner or later.
+    if (promo.total > 0) {
+      txt += `Promo jobs keep their normal prices, so that money is still inside the Revenue and target figures above — this is the amount to take off if you want the paid-only number.`
+    }
+    return txt.trim()
   }
 
   function unitsInsight() {
@@ -1927,6 +2044,96 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
               tip="Completed jobs ÷ all jobs — the proportion of work fully delivered." />
           </div>
           <Insight text={jobVolumeInsight()} />
+        </Section>
+
+        {/* ── PROMO JOBS ── */}
+        <Section title="Promo Jobs" id="section-promo">
+          {promoMissing ? (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+              <p className="text-xs text-amber-800 leading-relaxed">
+                Not tracking yet. Run <b>supabase-promo.sql</b> once in the Supabase SQL
+                editor, and the Promo switch on a job will start reporting here.
+              </p>
+            </div>
+          ) : !promo ? (
+            <p className="text-xs text-slate-400 py-2">Loading…</p>
+          ) : promo.count === 0 ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center py-6">
+              <p className="text-sm text-slate-500 font-medium">No promo jobs yet</p>
+              <p className="text-[11px] text-slate-400 mt-1">
+                Open a job and turn on <b>Promo</b> — sponsored, giveaway, demo or prize work
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-2 mb-2">
+                <KPICard value={promo.count} label="Promo Jobs" sub="all time" accentColor="#ec4899"
+                  tip="Every job with the Promo switch on, archived ones included." />
+                <KPICard value={`£${Math.round(promo.total).toLocaleString()}`} label="Given Away" sub="all time"
+                  accentColor="#ec4899"
+                  tip="The unit prices on those jobs added up — what the work would have been charged at. Zero the prices on a promo job and it adds nothing here." />
+                <KPICard
+                  value={`£${Math.round(promo.thisMonth.value).toLocaleString()}`}
+                  label="This Month"
+                  sub={`${promo.thisMonth.count} job${promo.thisMonth.count !== 1 ? 's' : ''}`}
+                  accentColor="#ec4899"
+                  tip="Promo jobs dropped off this calendar month." />
+              </div>
+
+              <div className="bg-white rounded-xl border border-slate-200 p-4">
+                <div className="flex items-start justify-between mb-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-700">By Month</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">by drop-off date · last 12 months</p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold text-slate-700">£{Math.round(promo.thisMonth.value).toLocaleString()}</span>
+                    <DeltaBadge current={promo.thisMonth.value} previous={promo.prevMonth?.value} />
+                  </div>
+                </div>
+
+                {promo.active.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-2">None in the last 12 months.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {/* Newest first — the months you are asked about */}
+                    {[...promo.active].reverse().map(m => (
+                      <div key={m.key}>
+                        <div className="flex justify-between text-xs mb-1">
+                          <span className="font-medium text-slate-700">{m.label}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-slate-400">{m.count} job{m.count !== 1 ? 's' : ''}</span>
+                            <span className="font-bold text-slate-800 tabular-nums">£{Math.round(m.value).toLocaleString()}</span>
+                          </div>
+                        </div>
+                        <HBar value={m.value} max={promo.maxMonthValue} color="#ec4899" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex justify-between items-baseline mt-3 pt-3 border-t border-slate-100">
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">12-month total</span>
+                  <span className="text-sm font-bold text-slate-800 tabular-nums">
+                    {promo.windowCount} job{promo.windowCount !== 1 ? 's' : ''} · £{Math.round(promo.windowTotal).toLocaleString()}
+                  </span>
+                </div>
+                {promo.earlier.count > 0 && (
+                  <p className="text-[10px] text-slate-400 mt-1.5">
+                    Plus {promo.earlier.count} earlier job{promo.earlier.count !== 1 ? 's' : ''} worth £{Math.round(promo.earlier.value).toLocaleString()}.
+                  </p>
+                )}
+                {promo.undated.count > 0 && (
+                  <p className="text-[10px] text-amber-600 mt-1.5">
+                    {promo.undated.count === 1
+                      ? `1 promo job (£${Math.round(promo.undated.value).toLocaleString()}) has no drop-off date, so it is in the all-time figures but no month.`
+                      : `${promo.undated.count} promo jobs (£${Math.round(promo.undated.value).toLocaleString()}) have no drop-off date, so they are in the all-time figures but no month.`}
+                  </p>
+                )}
+              </div>
+              <Insight text={promoInsight()} />
+            </>
+          )}
         </Section>
 
         {/* ── UNITS VOLUME ── */}

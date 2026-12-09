@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { format, parseISO } from 'date-fns'
 import StatusBadge from '../components/StatusBadge'
+import PromoFlag from '../components/PromoFlag'
 import JobModal from '../components/JobModal'
 import { waLink } from '../lib/phone'
 
@@ -149,10 +150,13 @@ function CustomerDetail({ customer, jobs, customers, onBack, saveJob, deleteJob,
           custJobs.map(job => (
             <button key={job.id} onClick={() => { setEditJob(job); setShowJobModal(true) }}
               className="w-full bg-white rounded-xl border border-slate-200 p-3 text-left hover:border-sky-300 transition-colors">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-slate-500">
-                  {job.drop_off_date ? format(parseISO(job.drop_off_date), 'd MMM yyyy') : '—'}
-                  {job.pickup_date ? ` → ${format(parseISO(job.pickup_date), 'd MMM')}` : ''}
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs text-slate-500 truncate">
+                    {job.drop_off_date ? format(parseISO(job.drop_off_date), 'd MMM yyyy') : '—'}
+                    {job.pickup_date ? ` → ${format(parseISO(job.pickup_date), 'd MMM')}` : ''}
+                  </span>
+                  {job.promo && <PromoFlag small />}
                 </span>
                 <span className="text-sm font-bold text-slate-800">£{jobTotal(job).toFixed(2)}</span>
               </div>
@@ -186,6 +190,7 @@ function CustomerDetail({ customer, jobs, customers, onBack, saveJob, deleteJob,
                     <span className="text-xs text-slate-400">
                       {job.drop_off_date ? format(parseISO(job.drop_off_date), 'd MMM yyyy') : '—'}
                     </span>
+                    {job.promo && <PromoFlag small />}
                   </div>
                   <span className="text-sm font-bold text-slate-500">£{jobTotal(job).toFixed(2)}</span>
                 </div>
