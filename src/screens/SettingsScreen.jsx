@@ -25,6 +25,32 @@ function exportCSV(filename, rows) {
   URL.revokeObjectURL(a.href)
 }
 
+// ── Nested accordion ─────────────────────────────────────────────────────────
+// A row inside a section that opens into more rows. Deliberately not the card
+// above: a card inside a card reads as a mistake.
+function SubAccordion({ title, subtitle, children }) {
+  const key = `subaccordion_${title}`
+  const [open, setOpen] = useState(() => sessionStorage.getItem(key) === 'true')
+  return (
+    <div className="border-t border-slate-100">
+      <button
+        onClick={() => setOpen(o => { sessionStorage.setItem(key, !o); return !o })}
+        className="w-full flex items-center gap-3 px-4 py-3.5 text-left active:bg-slate-50"
+      >
+        <div className="flex-1">
+          <p className="text-sm font-medium text-slate-800">{title}</p>
+          {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
+        </div>
+        <svg viewBox="0 0 24 24" className={`w-4 h-4 text-slate-300 transition-transform ${open ? 'rotate-180' : ''}`}
+          fill="none" stroke="currentColor" strokeWidth={2.5}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="m19 9-7 7-7-7" />
+        </svg>
+      </button>
+      {open && <div className="bg-slate-50/70">{children}</div>}
+    </div>
+  )
+}
+
 // ── Accordion ─────────────────────────────────────────────────────────────────
 function Accordion({ title, icon, children }) {
   const key = `accordion_${title}`
@@ -511,29 +537,28 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
             {exporting === 'customers' ? <span className="text-xs text-green-600 font-medium">Downloading…</span>
               : <svg viewBox="0 0 24 24" className="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>}
           </button>
-          {/* Promo lives in its own labelled block: three rows that belong
-              together, one of which deletes data outright. */}
-          <div className="border-t border-slate-100 bg-slate-50 px-4 py-2">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Promo Jobs</p>
-          </div>
+          <SubAccordion
+            title="Promo Jobs"
+            subtitle={!promoReady
+              ? 'Needs supabase-promo.sql'
+              : promoJobs === null
+                ? 'Counting…'
+                : promoCount === 0
+                  ? 'None flagged'
+                  : `${promoCount} job${promoCount === 1 ? '' : 's'} · £${promoValue.toFixed(0)}` +
+                    (promoArchived ? ` · ${promoArchived} archived` : '')}
+          >
           {!promoReady ? (
-            <div className="px-4 py-3.5">
-              <p className="text-sm text-slate-400">Run supabase-promo.sql to enable</p>
+            <div className="px-4 py-3.5 border-t border-slate-100">
+              <p className="text-xs text-slate-400">Run supabase-promo.sql in the Supabase SQL editor to enable these.</p>
             </div>
           ) : (
             <>
               <button onClick={exportPromo} disabled={!promoCount || promoBusy === 'export'}
-                className="w-full flex items-center gap-3 px-4 py-3.5 text-left active:bg-slate-50 disabled:opacity-50">
+                className="w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-100 active:bg-slate-50 disabled:opacity-50">
                 <div className="flex-1">
-                  <p className="text-sm font-medium text-slate-800">Export Promo Jobs</p>
-                  <p className="text-xs text-slate-400">
-                    {promoJobs === null
-                      ? 'Counting…'
-                      : promoCount === 0
-                        ? 'None flagged'
-                        : `${promoCount} job${promoCount === 1 ? '' : 's'} · £${promoValue.toFixed(0)}` +
-                          (promoArchived ? ` · ${promoArchived} archived` : '')}
-                  </p>
+                  <p className="text-sm font-medium text-slate-800">Export CSV</p>
+                  <p className="text-xs text-slate-400">Every promo job, archived ones too</p>
                 </div>
                 {promoBusy === 'export'
                   ? <span className="text-xs text-green-600 font-medium">Downloading…</span>
@@ -571,7 +596,7 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
 
               <label className="w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 active:bg-slate-50 cursor-pointer">
                 <div className="flex-1">
-                  <p className="text-sm font-medium text-slate-800">Import Promo Jobs</p>
+                  <p className="text-sm font-medium text-slate-800">Import CSV</p>
                   <p className="text-xs text-slate-400">
                     {promoBusy === 'import' ? 'Importing…' : 'From a promo CSV this app wrote'}
                   </p>
@@ -589,8 +614,8 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
               )}
             </>
           )}
+          </SubAccordion>
 
-          <div className="border-t border-slate-100" />
           <button
             onClick={() => (armed ? resetTraffic() : setArmed(true))}
             disabled={clearing || events === 0 || events === null}
