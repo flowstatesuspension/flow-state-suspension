@@ -211,7 +211,8 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
 
           {/* Customer */}
           <div className="space-y-2">
-            <div className="relative">
+            <div className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
               <input
                 ref={nameRef}
                 value={form.customer_name}
@@ -229,6 +230,24 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
                   ))}
                 </div>
               )}
+            </div>
+            {/* Promo — unlabelled on purpose; the tooltip carries the word */}
+            <button
+              type="button"
+              onClick={() => setField('promo', !form.promo)}
+              aria-pressed={form.promo}
+              aria-label="Promo job"
+              title="Promo job"
+              className={`w-6 h-6 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
+                form.promo ? 'bg-pink-500 border-pink-500' : 'border-slate-300 active:border-slate-400'
+              }`}
+            >
+              {form.promo && (
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" strokeWidth={3}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+              )}
+            </button>
             </div>
             <input value={form.customer_email} onChange={e => setField('customer_email', e.target.value)} placeholder="Email" type="email" className="input w-full" />
             <div className="flex gap-2 items-center">
@@ -270,25 +289,6 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
 
           {/* Notes */}
           <textarea value={form.notes} onChange={e => setField('notes', e.target.value)} placeholder="Job notes…" rows={2} className="input w-full resize-none" />
-
-          {/* Promo — a tickbox, nothing more */}
-          <button
-            type="button"
-            onClick={() => setField('promo', !form.promo)}
-            aria-pressed={form.promo}
-            className="flex items-center gap-2 py-0.5 text-left"
-          >
-            <span className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
-              form.promo ? 'bg-pink-500 border-pink-500' : 'border-slate-300'
-            }`}>
-              {form.promo && (
-                <svg viewBox="0 0 24 24" className="w-3 h-3 text-white" fill="none" stroke="currentColor" strokeWidth={3}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-              )}
-            </span>
-            <span className={`text-sm ${form.promo ? 'font-semibold text-pink-600' : 'text-slate-600'}`}>Promo</span>
-          </button>
 
           {/* Units */}
           <div>
