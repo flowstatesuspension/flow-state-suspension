@@ -231,19 +231,19 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
                 </div>
               )}
             </div>
-            {/* Promo — unlabelled on purpose; the tooltip carries the word */}
+            {/* Promo — unlabelled on purpose; the tooltip carries the word.
+                outline-none kills the ring a tap leaves behind, focus-visible
+                keeps it for anyone arriving by keyboard. */}
             <button
               type="button"
               onClick={() => setField('promo', !form.promo)}
               aria-pressed={form.promo}
               aria-label="Promo job"
               title="Promo job"
-              className={`w-6 h-6 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
-                form.promo ? 'bg-slate-900 border-slate-900' : 'border-slate-300 active:border-slate-400'
-              }`}
+              className="w-6 h-6 rounded border border-slate-300 flex items-center justify-center shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
             >
               {form.promo && (
-                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" strokeWidth={3}>
+                <svg viewBox="0 0 24 24" className="w-4 h-4 text-slate-900" fill="none" stroke="currentColor" strokeWidth={3}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                 </svg>
               )}
