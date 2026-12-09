@@ -375,8 +375,11 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
   async function runPromoDelete() {
     setPromoBusy('delete')
     try {
-      const { jobs: n } = await deletePromoJobs(promoJobs.map(j => j.id))
-      setPromoMsg(`Deleted ${n} promo job${n === 1 ? '' : 's'}`)
+      const { jobs: n, customers: c } = await deletePromoJobs(promoJobs)
+      setPromoMsg(
+        `Deleted ${n} promo job${n === 1 ? '' : 's'}` +
+        (c ? ` · ${c} customer${c === 1 ? '' : 's'} with nothing left removed` : '')
+      )
       setPromoReload(v => v + 1)
       await refresh?.()
     } catch (e) {
@@ -551,6 +554,11 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
                     {promoArmed
                       ? 'CSV saved to your downloads — that file is the only way back'
                       : 'Saves the CSV first, then removes them from every report'}
+                  </p>
+                  <p className={`text-xs ${promoArmed ? 'text-red-400' : 'text-slate-400'}`}>
+                    {promoArmed
+                      ? 'Customers left with no jobs go too'
+                      : 'A customer with only promo work is removed with it'}
                   </p>
                 </div>
                 {promoBusy === 'delete'

@@ -92,7 +92,7 @@ export async function fetchPromoJobs() {
   const { data, error } = await supabase
     .from('jobs')
     .select(`id, job_number, drop_off_date, pickup_date, notes, delivery_method,
-             archived, arrived_at, collected_at,
+             archived, arrived_at, collected_at, customer_id,
              customers(name, email, phone, address),
              units(id, brand, model, serial_number, status, parts_notes, price)`)
     .eq('promo', true)
@@ -160,9 +160,15 @@ const chunk = (arr, n = 100) =>
 /**
  * Remove the jobs outright: time first, then units, then the jobs themselves.
  * Nothing is left behind to turn up in a report later.
+ *
+ * A customer who only ever had promo work goes too — otherwise the sponsored
+ * rider stays in Customers forever with nothing against their name. Anyone
+ * with a paid job left keeps their record.
  */
-export async function deletePromoJobs(jobIds) {
-  if (!jobIds.length) return { jobs: 0 }
+export async function deletePromoJobs(jobs) {
+  const jobIds = jobs.map(j => j.id)
+  if (!jobIds.length) return { jobs: 0, customers: 0 }
+  const customerIds = [...new Set(jobs.map(j => j.customer_id).filter(Boolean))]
 
   for (const ids of chunk(jobIds)) {
     // An accepted booking points at the job it created. Clearing the link
@@ -175,16 +181,40 @@ export async function deletePromoJobs(jobIds) {
     const { error: jobErr } = await supabase.from('jobs').delete().in('id', ids)
     if (jobErr) throw jobErr
   }
-  return { jobs: jobIds.length }
+
+  // Asked after the jobs are gone, so archived and on-hold work still counts
+  // as a reason to keep someone.
+  let removedCustomers = 0
+  if (customerIds.length) {
+    const { data: survivors, error } = await supabase
+      .from('jobs').select('customer_id').in('customer_id', customerIds)
+    if (error) throw error
+    const stillHasWork = new Set((survivors || []).map(r => r.customer_id))
+    const orphans = customerIds.filter(id => !stillHasWork.has(id))
+
+    for (const ids of chunk(orphans)) {
+      await supabase.from('booking_requests').update({ customer_id: null }).in('customer_id', ids)
+      const { error: custErr } = await supabase.from('customers').delete().in('id', ids)
+      if (custErr) throw custErr
+    }
+    removedCustomers = orphans.length
+  }
+
+  return { jobs: jobIds.length, customers: removedCustomers }
 }
 
 // ── Import ───────────────────────────────────────────────────────────────────
 
 /**
- * Rebuild promo jobs from a CSV this app wrote. Customers are matched by name
- * and only created when missing, so putting jobs back does not duplicate
- * anyone. A job whose number is already in the table is skipped — importing
- * the same file twice adds nothing the second time.
+ * Rebuild promo jobs from a CSV this app wrote.
+ *
+ * The customer is matched by name: if they are still here the job joins their
+ * record, and if they went with the delete they are created again from the
+ * CSV. Details on an existing customer are left alone — what is in the app now
+ * is newer than what was exported.
+ *
+ * A job whose number is already in the table is skipped, so importing the same
+ * file twice adds nothing the second time.
  */
 export async function importPromoCSV(text) {
   const rows = parseCSV(text)
