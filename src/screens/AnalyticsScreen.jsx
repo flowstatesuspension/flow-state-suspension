@@ -5,7 +5,7 @@ import { format, parseISO, differenceInDays, startOfMonth, subMonths, endOfMonth
 import { STATUS_CONFIG, STATUS_ORDER } from '../constants'
 
 const DEFAULT_REVENUE_TARGET = 3000
-const PROMO_INK = '#0f172a'      // promo is marked in ink, not colour
+const PROMO_COLOR = '#38bdf8'    // the house accent, as the other month charts use
 const BRAND_PALETTE = ['#3b82f6','#f97316','#22c55e','#a855f7','#ef4444','#eab308','#06b6d4','#ec4899']
 
 function jobTotal(job) {
@@ -1422,14 +1422,6 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
     }))
 
     const cell = key => byMonth[key] ?? { count: 0, value: 0 }
-    const thisMonth = cell(format(startOfMonth(today), 'yyyy-MM'))
-    const prevMonth = cell(format(startOfMonth(subMonths(today, 1)), 'yyyy-MM'))
-
-    const yearMonths = Array.from({ length: 12 }, (_, mi) => ({
-      label: format(new Date(thisYear, mi, 1), 'MMM'),
-      ...cell(`${thisYear}-${String(mi + 1).padStart(2, '0')}`),
-    }))
-    const yearActive = yearMonths.filter(m => m.count > 0)
 
     // Drop-off is required on the job form, but a row with none would sit in
     // no month at all and quietly unbalance the totals — counted separately.
@@ -1438,15 +1430,9 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
     return {
       count: rows.length,
       total: sum(rows),
-      avg: rows.length ? sum(rows) / rows.length : 0,
       valueSeries: seriesOf('value'),
-      countSeries: seriesOf('count'),
-      thisMonth,
-      prevMonth,
-      year: thisYear,
-      yearCount: yearMonths.reduce((t, m) => t + m.count, 0),
-      yearTotal: yearMonths.reduce((t, m) => t + m.value, 0),
-      busiest: yearActive.length ? yearActive.reduce((b, m) => (m.value > b.value ? m : b)) : null,
+      thisMonth: cell(format(startOfMonth(today), 'yyyy-MM')),
+      prevMonth: cell(format(startOfMonth(subMonths(today, 1)), 'yyyy-MM')),
       undated: { count: undated.length, value: sum(undated) },
     }
   }, [promoRows])
@@ -1604,37 +1590,6 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
     if (avgUnitsPerJob >= 2) txt += `customers regularly bring multiple items — positive for revenue per visit.`
     else txt += `encouraging multi-unit bookings could meaningfully lift revenue per visit.`
     return txt
-  }
-
-  function promoInsight() {
-    if (!promo || promo.count === 0) {
-      return 'Nothing flagged as promo yet. Tick the box beside the customer name on a job and it shows on the card and lands in this report.'
-    }
-    const money = n => `£${Math.round(n).toLocaleString()}`
-    const plural = n => (n !== 1 ? 's' : '')
-    let txt = ''
-
-    if (promo.yearCount === 0) {
-      txt += `No promo jobs dated in ${promo.year}. `
-    } else if (promo.yearTotal === 0) {
-      // The one mistake that makes this report useless, called out where it
-      // will be noticed rather than left as a flat line along the bottom.
-      txt += `${promo.yearCount} promo job${plural(promo.yearCount)} in ${promo.year}, all with their unit prices at zero — leave the normal price on a promo job and this tells you what the work was worth. `
-    } else {
-      txt += `${money(promo.yearTotal)} of promo work across ${promo.yearCount} job${plural(promo.yearCount)} in ${promo.year}. `
-      if (promo.busiest) txt += `${promo.busiest.label} was the heaviest at ${money(promo.busiest.value)}. `
-    }
-
-    if (promo.total > 0) txt += `A promo job averages ${money(promo.avg)}. `
-    if (promo.undated.count > 0) {
-      txt += `${promo.undated.count} promo job${plural(promo.undated.count)} worth ${money(promo.undated.value)} ${promo.undated.count === 1 ? 'has' : 'have'} no drop-off date, so ${promo.undated.count === 1 ? 'it sits' : 'they sit'} in no month. `
-    }
-    // Said plainly because the Revenue section above does not know about promo
-    // work, and the two figures will be compared sooner or later.
-    if (promo.total > 0) {
-      txt += `Promo jobs keep their normal prices, so that money is still inside the Revenue and target figures above — this is the amount to take off if you want the paid-only number.`
-    }
-    return txt.trim()
   }
 
   function unitsInsight() {
@@ -2081,20 +2036,20 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
           ) : (
             <>
               <div className="grid grid-cols-3 gap-2 mb-2">
-                <KPICard value={promo.count} label="Promo Jobs" sub="all time" accentColor={PROMO_INK}
+                <KPICard value={promo.count} label="Promo Jobs" sub="all time" accentColor={PROMO_COLOR}
                   tip="Every job with the Promo box ticked, archived ones included." />
                 <KPICard value={`£${Math.round(promo.total).toLocaleString()}`} label="Value" sub="all time"
-                  accentColor={PROMO_INK}
+                  accentColor={PROMO_COLOR}
                   tip="The unit prices on those jobs added up. Zero the prices on a promo job and it adds nothing here." />
                 <KPICard
                   value={`£${Math.round(promo.thisMonth.value).toLocaleString()}`}
                   label="This Month"
                   sub={`${promo.thisMonth.count} job${promo.thisMonth.count !== 1 ? 's' : ''}`}
-                  accentColor={PROMO_INK}
+                  accentColor={PROMO_COLOR}
                   tip="Promo jobs dropped off this calendar month." />
               </div>
 
-              <div className="bg-white rounded-xl border border-slate-200 p-4 mb-2">
+              <div className="bg-white rounded-xl border border-slate-200 p-4">
                 <div className="flex items-start justify-between mb-3">
                   <div>
                     <p className="text-sm font-semibold text-slate-700">Promo Value per Month</p>
@@ -2105,22 +2060,16 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
                     <DeltaBadge current={promo.thisMonth.value} previous={promo.prevMonth.value} />
                   </div>
                 </div>
-                <LineChart series={promo.valueSeries} color={PROMO_INK}
+                <LineChart series={promo.valueSeries} color={PROMO_COLOR}
                   valueFormat={v => `£${v.toFixed(0)}`} todayIdx={thisMonthIdxInYear} />
+                {/* Not narrative — a job with no drop-off date is in the tiles
+                    above but in no month, and that has to be visible. */}
+                {promo.undated.count > 0 && (
+                  <p className="text-[10px] text-amber-600 mt-2">
+                    {promo.undated.count === 1 ? '1 promo job has' : `${promo.undated.count} promo jobs have`} no drop-off date — counted above, in no month here.
+                  </p>
+                )}
               </div>
-
-              <div className="bg-white rounded-xl border border-slate-200 p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <p className="text-sm font-semibold text-slate-700">Promo Jobs per Month</p>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-bold text-slate-700">{promo.thisMonth.count}</span>
-                    <DeltaBadge current={promo.thisMonth.count} previous={promo.prevMonth.count} />
-                  </div>
-                </div>
-                <LineChart series={promo.countSeries} color={PROMO_INK}
-                  valueFormat={v => String(v)} todayIdx={thisMonthIdxInYear} />
-              </div>
-              <Insight text={promoInsight()} />
             </>
           )}
         </Section>
