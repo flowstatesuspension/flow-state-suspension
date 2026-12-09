@@ -239,7 +239,7 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
               aria-label="Promo job"
               title="Promo job"
               className={`w-6 h-6 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
-                form.promo ? 'bg-pink-500 border-pink-500' : 'border-slate-300 active:border-slate-400'
+                form.promo ? 'bg-slate-900 border-slate-900' : 'border-slate-300 active:border-slate-400'
               }`}
             >
               {form.promo && (

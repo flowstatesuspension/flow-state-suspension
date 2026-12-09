@@ -5,7 +5,7 @@ import { format, parseISO, differenceInDays, startOfMonth, subMonths, endOfMonth
 import { STATUS_CONFIG, STATUS_ORDER } from '../constants'
 
 const DEFAULT_REVENUE_TARGET = 3000
-const PROMO_MONTHS = 12          // how far back the promo report reaches
+const PROMO_INK = '#0f172a'      // promo is marked in ink, not colour
 const BRAND_PALETTE = ['#3b82f6','#f97316','#22c55e','#a855f7','#ef4444','#eab308','#06b6d4','#ec4899']
 
 function jobTotal(job) {
@@ -1355,7 +1355,7 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
 
   // ── Promo jobs ───────────────────────────────────────────────────────────────
   // Read from the database rather than the jobs prop: that prop drops archived
-  // jobs, and a record of work given away has to outlive the archive. See
+  // jobs, and the record of promo work has to outlive the archive. See
   // supabase-promo.sql for the column.
   const [promoRows, setPromoRows] = useState(null)   // null = loading
   const [promoMissing, setPromoMissing] = useState(false)
@@ -1398,40 +1398,55 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
     }))
     const sum = list => list.reduce((t, r) => t + r.value, 0)
 
-    // Oldest first, so the table can simply be read backwards
-    const months = []
-    for (let i = PROMO_MONTHS - 1; i >= 0; i--) {
-      const start = startOfMonth(subMonths(today, i))
-      const end = endOfMonth(start)
-      const inMonth = rows.filter(r => r.date && parseISO(r.date) >= start && parseISO(r.date) <= end)
-      months.push({
-        key: format(start, 'yyyy-MM'),
-        label: format(start, 'MMM yyyy'),
-        count: inMonth.length,
-        value: sum(inMonth),
-      })
-    }
+    const byMonth = {}
+    rows.forEach(r => {
+      if (!r.date) return
+      const k = r.date.slice(0, 7)
+      if (!byMonth[k]) byMonth[k] = { count: 0, value: 0 }
+      byMonth[k].count += 1
+      byMonth[k].value += r.value
+    })
 
-    const windowStart = startOfMonth(subMonths(today, PROMO_MONTHS - 1))
-    const earlier = rows.filter(r => r.date && parseISO(r.date) < windowStart)
-    // Drop-off is required on the job form, but a row with none would vanish
-    // from every month and quietly unbalance the totals — counted separately.
+    // Same shape as the other month charts: one line per calendar year, three
+    // years at most, so this one reads like the rest of the screen.
+    const thisYear = today.getFullYear()
+    const years = [...new Set([
+      ...Object.keys(byMonth).map(k => Number(k.slice(0, 4))),
+      thisYear,
+    ])].sort((a, b) => a - b).slice(-3)
+
+    const seriesOf = field => years.map(year => ({
+      year,
+      values: Array.from({ length: 12 }, (_, mi) =>
+        byMonth[`${year}-${String(mi + 1).padStart(2, '0')}`]?.[field] ?? 0),
+    }))
+
+    const cell = key => byMonth[key] ?? { count: 0, value: 0 }
+    const thisMonth = cell(format(startOfMonth(today), 'yyyy-MM'))
+    const prevMonth = cell(format(startOfMonth(subMonths(today, 1)), 'yyyy-MM'))
+
+    const yearMonths = Array.from({ length: 12 }, (_, mi) => ({
+      label: format(new Date(thisYear, mi, 1), 'MMM'),
+      ...cell(`${thisYear}-${String(mi + 1).padStart(2, '0')}`),
+    }))
+    const yearActive = yearMonths.filter(m => m.count > 0)
+
+    // Drop-off is required on the job form, but a row with none would sit in
+    // no month at all and quietly unbalance the totals — counted separately.
     const undated = rows.filter(r => !r.date)
-    const active = months.filter(m => m.count > 0)
 
     return {
       count: rows.length,
       total: sum(rows),
       avg: rows.length ? sum(rows) / rows.length : 0,
-      months,
-      active,
-      thisMonth: months[months.length - 1],
-      prevMonth: months[months.length - 2],
-      windowCount: months.reduce((t, m) => t + m.count, 0),
-      windowTotal: months.reduce((t, m) => t + m.value, 0),
-      maxMonthValue: Math.max(0, ...months.map(m => m.value)),
-      busiest: active.length ? active.reduce((b, m) => (m.value > b.value ? m : b)) : null,
-      earlier: { count: earlier.length, value: sum(earlier) },
+      valueSeries: seriesOf('value'),
+      countSeries: seriesOf('count'),
+      thisMonth,
+      prevMonth,
+      year: thisYear,
+      yearCount: yearMonths.reduce((t, m) => t + m.count, 0),
+      yearTotal: yearMonths.reduce((t, m) => t + m.value, 0),
+      busiest: yearActive.length ? yearActive.reduce((b, m) => (m.value > b.value ? m : b)) : null,
       undated: { count: undated.length, value: sum(undated) },
     }
   }, [promoRows])
@@ -1593,27 +1608,26 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
 
   function promoInsight() {
     if (!promo || promo.count === 0) {
-      return 'Nothing flagged as promo yet. Open a job, turn on Promo, and it carries a pink flag on its card and lands in this report.'
+      return 'Nothing flagged as promo yet. Tick the box beside the customer name on a job and it shows on the card and lands in this report.'
     }
     const money = n => `£${Math.round(n).toLocaleString()}`
     const plural = n => (n !== 1 ? 's' : '')
-    const live = promo.active.length
     let txt = ''
 
-    if (promo.windowCount === 0) {
-      txt += `No promo jobs dated in the last 12 months. `
-    } else if (promo.windowTotal === 0) {
-      // The one mistake that makes this whole report useless, called out where
-      // it will be noticed rather than left as a silent row of zeroes.
-      txt += `${promo.windowCount} promo job${plural(promo.windowCount)} in the last 12 months, all with their unit prices at zero — leave the normal price on a promo job and this tells you what the work was worth. `
+    if (promo.yearCount === 0) {
+      txt += `No promo jobs dated in ${promo.year}. `
+    } else if (promo.yearTotal === 0) {
+      // The one mistake that makes this report useless, called out where it
+      // will be noticed rather than left as a flat line along the bottom.
+      txt += `${promo.yearCount} promo job${plural(promo.yearCount)} in ${promo.year}, all with their unit prices at zero — leave the normal price on a promo job and this tells you what the work was worth. `
     } else {
-      txt += `${money(promo.windowTotal)} of work given away across ${promo.windowCount} job${plural(promo.windowCount)} in the last 12 months, spread over ${live} month${plural(live)} — about ${money(promo.windowTotal / live)} in each of those. `
+      txt += `${money(promo.yearTotal)} of promo work across ${promo.yearCount} job${plural(promo.yearCount)} in ${promo.year}. `
       if (promo.busiest) txt += `${promo.busiest.label} was the heaviest at ${money(promo.busiest.value)}. `
     }
 
     if (promo.total > 0) txt += `A promo job averages ${money(promo.avg)}. `
-    if (promo.earlier.count > 0) {
-      txt += `${promo.earlier.count} earlier job${plural(promo.earlier.count)} worth ${money(promo.earlier.value)} sit${promo.earlier.count === 1 ? 's' : ''} before this window. `
+    if (promo.undated.count > 0) {
+      txt += `${promo.undated.count} promo job${plural(promo.undated.count)} worth ${money(promo.undated.value)} ${promo.undated.count === 1 ? 'has' : 'have'} no drop-off date, so ${promo.undated.count === 1 ? 'it sits' : 'they sit'} in no month. `
     }
     // Said plainly because the Revenue section above does not know about promo
     // work, and the two figures will be compared sooner or later.
@@ -2052,7 +2066,7 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
               <p className="text-xs text-amber-800 leading-relaxed">
                 Not tracking yet. Run <b>supabase-promo.sql</b> once in the Supabase SQL
-                editor, and the Promo switch on a job will start reporting here.
+                editor, and the Promo tick on a job will start reporting here.
               </p>
             </div>
           ) : !promo ? (
@@ -2061,75 +2075,50 @@ export default function AnalyticsScreen({ jobs: jobs_raw, customers, settings })
             <div className="bg-white rounded-xl border border-slate-200 p-4 text-center py-6">
               <p className="text-sm text-slate-500 font-medium">No promo jobs yet</p>
               <p className="text-[11px] text-slate-400 mt-1">
-                Open a job and turn on <b>Promo</b> — sponsored, giveaway, demo or prize work
+                Tick the box beside the customer name on a job
               </p>
             </div>
           ) : (
             <>
               <div className="grid grid-cols-3 gap-2 mb-2">
-                <KPICard value={promo.count} label="Promo Jobs" sub="all time" accentColor="#ec4899"
-                  tip="Every job with the Promo switch on, archived ones included." />
-                <KPICard value={`£${Math.round(promo.total).toLocaleString()}`} label="Given Away" sub="all time"
-                  accentColor="#ec4899"
-                  tip="The unit prices on those jobs added up — what the work would have been charged at. Zero the prices on a promo job and it adds nothing here." />
+                <KPICard value={promo.count} label="Promo Jobs" sub="all time" accentColor={PROMO_INK}
+                  tip="Every job with the Promo box ticked, archived ones included." />
+                <KPICard value={`£${Math.round(promo.total).toLocaleString()}`} label="Value" sub="all time"
+                  accentColor={PROMO_INK}
+                  tip="The unit prices on those jobs added up. Zero the prices on a promo job and it adds nothing here." />
                 <KPICard
                   value={`£${Math.round(promo.thisMonth.value).toLocaleString()}`}
                   label="This Month"
                   sub={`${promo.thisMonth.count} job${promo.thisMonth.count !== 1 ? 's' : ''}`}
-                  accentColor="#ec4899"
+                  accentColor={PROMO_INK}
                   tip="Promo jobs dropped off this calendar month." />
               </div>
 
-              <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="bg-white rounded-xl border border-slate-200 p-4 mb-2">
                 <div className="flex items-start justify-between mb-3">
                   <div>
-                    <p className="text-sm font-semibold text-slate-700">By Month</p>
-                    <p className="text-[10px] text-slate-400 mt-0.5">by drop-off date · last 12 months</p>
+                    <p className="text-sm font-semibold text-slate-700">Promo Value per Month</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">by drop-off date</p>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-sm font-bold text-slate-700">£{Math.round(promo.thisMonth.value).toLocaleString()}</span>
-                    <DeltaBadge current={promo.thisMonth.value} previous={promo.prevMonth?.value} />
+                    <DeltaBadge current={promo.thisMonth.value} previous={promo.prevMonth.value} />
                   </div>
                 </div>
+                <LineChart series={promo.valueSeries} color={PROMO_INK}
+                  valueFormat={v => `£${v.toFixed(0)}`} todayIdx={thisMonthIdxInYear} />
+              </div>
 
-                {promo.active.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-2">None in the last 12 months.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {/* Newest first — the months you are asked about */}
-                    {[...promo.active].reverse().map(m => (
-                      <div key={m.key}>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span className="font-medium text-slate-700">{m.label}</span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-slate-400">{m.count} job{m.count !== 1 ? 's' : ''}</span>
-                            <span className="font-bold text-slate-800 tabular-nums">£{Math.round(m.value).toLocaleString()}</span>
-                          </div>
-                        </div>
-                        <HBar value={m.value} max={promo.maxMonthValue} color="#ec4899" />
-                      </div>
-                    ))}
+              <div className="bg-white rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-semibold text-slate-700">Promo Jobs per Month</p>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold text-slate-700">{promo.thisMonth.count}</span>
+                    <DeltaBadge current={promo.thisMonth.count} previous={promo.prevMonth.count} />
                   </div>
-                )}
-
-                <div className="flex justify-between items-baseline mt-3 pt-3 border-t border-slate-100">
-                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">12-month total</span>
-                  <span className="text-sm font-bold text-slate-800 tabular-nums">
-                    {promo.windowCount} job{promo.windowCount !== 1 ? 's' : ''} · £{Math.round(promo.windowTotal).toLocaleString()}
-                  </span>
                 </div>
-                {promo.earlier.count > 0 && (
-                  <p className="text-[10px] text-slate-400 mt-1.5">
-                    Plus {promo.earlier.count} earlier job{promo.earlier.count !== 1 ? 's' : ''} worth £{Math.round(promo.earlier.value).toLocaleString()}.
-                  </p>
-                )}
-                {promo.undated.count > 0 && (
-                  <p className="text-[10px] text-amber-600 mt-1.5">
-                    {promo.undated.count === 1
-                      ? `1 promo job (£${Math.round(promo.undated.value).toLocaleString()}) has no drop-off date, so it is in the all-time figures but no month.`
-                      : `${promo.undated.count} promo jobs (£${Math.round(promo.undated.value).toLocaleString()}) have no drop-off date, so they are in the all-time figures but no month.`}
-                  </p>
-                )}
+                <LineChart series={promo.countSeries} color={PROMO_INK}
+                  valueFormat={v => String(v)} todayIdx={thisMonthIdxInYear} />
               </div>
               <Insight text={promoInsight()} />
             </>
