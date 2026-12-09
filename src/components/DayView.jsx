@@ -3,7 +3,6 @@ import { format, addDays, subDays, isToday, parseISO } from 'date-fns'
 import { STATUS_CONFIG as BASE_STATUS_CONFIG } from '../constants'
 import { useDragReorder } from '../hooks/useDragReorder'
 import GripIcon from './GripIcon'
-import PromoFlag from './PromoFlag'
 
 function jobTotal(job) {
   return (job.units || []).reduce((sum, u) => sum + (parseFloat(u.price) || 0), 0)
@@ -94,13 +93,8 @@ export default function DayView({ jobs, onJobClick, viewMode, anchor: anchorProp
               <button onClick={() => onJobClick(job)}
                 onTouchEnd={e => { e.preventDefault(); onJobClick(job) }}
                 className="flex-1 min-w-0 p-3 text-left active:bg-slate-50 transition-colors">
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-semibold text-slate-800 text-sm truncate">
-                      {job.customers?.name || '—'}
-                    </span>
-                    {job.promo && <PromoFlag small />}
-                  </span>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="font-semibold text-slate-800 text-sm">{job.customers?.name || '—'}</span>
                   <span className="text-sm font-bold text-slate-700">£{jobTotal(job).toFixed(0)}</span>
                 </div>
                 <div className="flex gap-1 flex-wrap mb-1.5">
