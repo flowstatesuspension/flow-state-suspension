@@ -131,22 +131,27 @@ export default async function handler(req, res) {
       const line2 = trim(o.addressLine2, 100)
       const city = trim(o.city, 100)
 
+      const address = {
+        fullName: trim(o.fullName, 210),
+        addressLine1: trim(o.addressLine1, 100),
+        addressLine2: line2.toLowerCase() === city.toLowerCase() ? '' : line2,
+        city,
+        county: trim(o.county, 100),
+        postcode: trim(o.postcode, 20),
+        countryCode: 'GBR',
+      }
+      const emailAddress = trim(o.email, 254)
+      const phoneNumber = trim(o.phone, 25)
+
       const order = {
         orderReference: trim(o.reference, 40),
         orderDate: new Date().toISOString(),
-        recipient: {
-          address: {
-            fullName: trim(o.fullName, 210),
-            addressLine1: trim(o.addressLine1, 100),
-            addressLine2: line2.toLowerCase() === city.toLowerCase() ? '' : line2,
-            city,
-            county: trim(o.county, 100),
-            postcode: trim(o.postcode, 20),
-            countryCode: 'GBR',
-          },
-          emailAddress: trim(o.email, 254),
-          phoneNumber: trim(o.phone, 25),
-        },
+        recipient: { address, emailAddress, phoneNumber },
+        // The customer is paying for their own service, so the billing address
+        // is the delivery address. Sent explicitly rather than relying on the
+        // integration's "use shipping address for billing" setting, which this
+        // account has off — without it Royal Mail refuses the order outright.
+        billing: { address, emailAddress, phoneNumber },
         packages: [{
           weightInGrams: weight,
           packageFormatIdentifier: FORMATS[o.packageFormat] ? o.packageFormat : 'smallParcel',
