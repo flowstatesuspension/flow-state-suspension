@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { loadSpecs, matchCards, searchCards, cardsForCode, flagsFor, brandKey } from '../lib/specs'
+import { loadSpecs, matchCards, searchCards, searchCodes, cardsForCode, flagsFor, brandKey } from '../lib/specs'
 
 const LOCTITE = { blue: 'bg-blue-50 text-blue-700 border-blue-200', red: 'bg-red-50 text-red-700 border-red-200',
                   green: 'bg-green-50 text-green-700 border-green-200', purple: 'bg-purple-50 text-purple-700 border-purple-200' }
@@ -149,11 +149,20 @@ export default function SpecSheet({ unit, settings, onClose }) {
   const brand = unit?.brand
   const model = unit?.model
 
-  const byCode = useMemo(() => (specs ? cardsForCode(specs, brand, unit?.serial_number) : []), [specs, brand, unit?.serial_number])
+  const typed = query.trim()
+  const byCode = useMemo(() => {
+    if (!specs) return []
+    // Typed codes win over the serial box: if you are typing one, that is the
+    // fork in your hand.
+    const fromQuery = typed ? searchCodes(specs, typed, allBrands ? null : brand) : []
+    return fromQuery.length ? fromQuery : (typed ? [] : cardsForCode(specs, brand, unit?.serial_number))
+  }, [specs, brand, unit?.serial_number, typed, allBrands])
   const matched = useMemo(
     () => (specs ? matchCards(specs, { brand, model, allBrands: allBrands || settings?.specsAllBrands }) : []),
     [specs, brand, model, allBrands, settings?.specsAllBrands])
-  const found = useMemo(() => (specs && query.trim() ? searchCards(specs, query, { brand: allBrands ? null : brandKey(brand) }) : null), [specs, query, brand, allBrands])
+  const found = useMemo(
+    () => (specs && typed ? searchCards(specs, typed, { brand: allBrands ? null : brandKey(brand) }) : null),
+    [specs, typed, brand, allBrands])
   const flags = useMemo(() => (specs ? flagsFor(specs, brand, null) : []), [specs, brand])
 
   const list = found ?? matched
@@ -162,7 +171,11 @@ export default function SpecSheet({ unit, settings, onClose }) {
   return (
     <div className="fixed inset-0 z-[60] flex flex-col justify-end md:justify-center md:items-center bg-black/50"
       onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="bg-slate-50 rounded-t-2xl md:rounded-2xl flex flex-col max-h-[92vh] md:max-h-[88vh] w-full md:w-[520px] overflow-hidden">
+      {/* A set height, in dvh so the on-screen keyboard shrinks it rather than
+          pushing it off. Fixed on purpose: the sheet used to resize on every
+          keystroke as results came and went, which on a phone moves the search
+          box out from under your thumb mid-word. */}
+      <div className="bg-slate-50 rounded-t-2xl md:rounded-2xl flex flex-col h-[88dvh] md:h-[82vh] w-full md:w-[520px] overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 bg-slate-900 shrink-0 safe-top md:pt-3">
           <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-widest text-slate-400">Specs</p>
@@ -174,23 +187,43 @@ export default function SpecSheet({ unit, settings, onClose }) {
         {open ? (
           <CardView card={open} brands={specs?.brands} units={units} onBack={() => setOpen(null)} />
         ) : (
+          <>
+            {specs && (
+              <div className="px-3 pt-3 pb-2 shrink-0 bg-slate-50 border-b border-slate-200">
+                <div className="relative">
+                  <input
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    inputMode="search"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="Model, part, or the code on the fork"
+                    className="input w-full text-[13px] pr-8"
+                  />
+                  {query && (
+                    <button onClick={() => setQuery('')} aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-300 active:text-slate-500 p-1">
+                      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
           <div className="flex-1 overflow-y-auto scrollbar-none p-3 space-y-2">
             {error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
             {!specs && !error && <p className="text-xs text-slate-400 py-4 text-center">Loading the cards…</p>}
 
             {specs && (
               <>
-                <input
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder="Search all cards…"
-                  className="input w-full text-[13px]"
-                />
 
-                {byCode.length > 0 && !query && (
+                {byCode.length > 0 && (
                   <div className="space-y-1.5">
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-0.5">
-                      From the code on the unit
+                      {typed ? 'Matching that code' : 'From the code on the unit'}
                     </p>
                     {byCode.map(({ card, code }) => (
                       <button key={card.id} onClick={() => setOpen(card)}
@@ -202,7 +235,7 @@ export default function SpecSheet({ unit, settings, onClose }) {
                   </div>
                 )}
 
-                {flags.length > 0 && !query && (
+                {flags.length > 0 && !typed && (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 space-y-1">
                     {flags.slice(0, 2).map((f, i) => (
                       <div key={i}>
@@ -213,10 +246,10 @@ export default function SpecSheet({ unit, settings, onClose }) {
                   </div>
                 )}
 
-                {list.length === 0 ? (
+                {list.length === 0 && byCode.length === 0 ? (
                   <div className="text-center py-6">
                     <p className="text-sm text-slate-500">
-                      {query ? `Nothing matches “${query.trim()}”` : `No cards for ${[brand, model].filter(Boolean).join(' ')}`}
+                      {typed ? `Nothing matches “${typed}”` : `No cards for ${[brand, model].filter(Boolean).join(' ')}`}
                     </p>
                     {!allBrands && (
                       <button onClick={() => setAllBrands(true)} className="text-[11px] font-semibold text-sky-600 mt-1.5">
@@ -229,7 +262,7 @@ export default function SpecSheet({ unit, settings, onClose }) {
                      its air spring at the top, and sorting into families buried
                      them under headings that then repeated down the page. */
                   <div className="space-y-1.5">
-                    {list.filter(c => !codeIds.has(c.id) || query).map(card => (
+                    {list.filter(c => !codeIds.has(c.id)).map(card => (
                       <button key={card.id} onClick={() => setOpen(card)}
                         className="w-full text-left bg-white rounded-xl border border-slate-200 px-3 py-2.5 active:bg-slate-100">
                         <div className="flex items-baseline gap-2">
@@ -251,6 +284,7 @@ export default function SpecSheet({ unit, settings, onClose }) {
               </>
             )}
           </div>
+          </>
         )}
       </div>
     </div>

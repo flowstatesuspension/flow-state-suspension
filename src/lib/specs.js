@@ -102,6 +102,21 @@ const tokenise = s => String(s || '')
   .split(' ')
   .filter(t => t.length > 1 || /\d/.test(t))
 
+const codeText = v => String(v || '').toUpperCase().replace(/\s+/g, '')
+
+function cardsForHits(specs, table, codes) {
+  const out = []
+  for (const code of codes) {
+    const value = table[code]
+    const ids = (Array.isArray(value) ? value : [value]).filter(v => typeof v === 'string')
+    for (const id of ids) {
+      const card = specs.cards.find(c => c.id === id)
+      if (card && !out.some(x => x.card.id === card.id && x.code === code)) out.push({ card, code })
+    }
+  }
+  return out
+}
+
 /**
  * A RockShox fork carries a model code on the lower leg sticker
  * (FS-35G-RL-A1). Where that code has been typed into the serial box it names
@@ -110,14 +125,34 @@ const tokenise = s => String(s || '')
 export function cardsForCode(specs, brand, serial) {
   const key = brandKey(brand)
   const table = specs?.codes?.[key]
-  const text = String(serial || '').toUpperCase().replace(/\s+/g, '')
+  const text = codeText(serial)
   if (!table || text.length < 6) return []
 
   const hit = Object.keys(table).find(code => text === code || text.includes(code))
-  if (!hit) return []
-  const value = table[hit]
-  const ids = (Array.isArray(value) ? value : [value]).filter(v => typeof v === 'string')
-  return ids.map(id => specs.cards.find(c => c.id === id)).filter(Boolean).map(card => ({ card, code: hit }))
+  return hit ? cardsForHits(specs, table, [hit]) : []
+}
+
+/**
+ * The same codes, searched rather than matched.
+ *
+ * Typing the code off the fork is the fastest way to the right card, and it
+ * used to find nothing: the codes live in their own table, and the search only
+ * ever read the cards' own words. Partial codes count — the sticker is usually
+ * read a few characters at a time.
+ */
+export function searchCodes(specs, query, brand = null) {
+  const text = codeText(query)
+  if (text.length < 3) return []
+  const key = brand ? brandKey(brand) : null
+  const tables = Object.entries(specs?.codes || {}).filter(([k, v]) => k !== 'read' && v && typeof v === 'object')
+
+  const out = []
+  for (const [tableKey, table] of tables) {
+    if (key && tableKey !== key) continue
+    const hits = Object.keys(table).filter(code => code.includes(text) || text.includes(code)).slice(0, 12)
+    out.push(...cardsForHits(specs, table, hits))
+  }
+  return out.slice(0, 12)
 }
 
 /**
@@ -166,6 +201,9 @@ export function matchCards(specs, { brand, model, allBrands = false } = {}) {
 export function searchCards(specs, query, { brand = null } = {}) {
   const terms = tokenise(query)
   if (!specs?.cards || !terms.length) return []
+  // A model code is not words — it is matched against the code table instead,
+  // and dragging its fragments through this would return noise.
+  if (/^[a-z]{2}-/i.test(query.trim())) return []
   const pool = brand ? specs.cards.filter(c => c.brand === brand) : specs.cards
   return pool
     .map(card => {
