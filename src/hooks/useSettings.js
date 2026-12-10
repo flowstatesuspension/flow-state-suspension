@@ -28,6 +28,8 @@ const DEFAULTS = {
   // you add yourself, never something a rider sends in.
   bookingBrands: DEFAULT_BRANDS.filter(b => b !== 'Postage'),
   models: {},
+  // Which of those customers may pick. A brand with no entry offers them all.
+  bookingModels: {},
   // statusLabels: overrides for display labels only. Keys are the DB values.
   statusLabels: {
     booked_in: 'Booked In',

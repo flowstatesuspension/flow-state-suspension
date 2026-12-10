@@ -6,7 +6,7 @@ import PublicHeader from '../components/PublicHeader'
 import { trackOnce } from '../lib/analytics'
 import { BOOKING_HORIZON_DAYS } from '../lib/booking'
 import { WORKSHOP_ADDRESS, WORKSHOP_DIRECTIONS } from '../constants'
-import { fetchPublicBrands } from '../lib/brands'
+import { fetchPublicBrands, fetchPublicModels } from '../lib/publicLists'
 
 // Public booking form. Served at /book with no login.
 //
@@ -84,6 +84,9 @@ export default function BookingScreen() {
 
   const [catalogue, setCatalogue] = useState([])
   const [brands, setBrands] = useState([])
+  // A function, so it is held in state behind one more arrow — React calls a
+  // bare function passed to a setter instead of storing it.
+  const [modelLookup, setModelLookup] = useState(() => () => [])
   const [turnaround, setTurnaround] = useState(null)
 
   useEffect(() => {
@@ -108,19 +111,20 @@ export default function BookingScreen() {
       const { data } = await supabase.from('public_unit_catalogue').select('brand, model')
       const rows = data || []
       setCatalogue(rows)
-      // The workshop's own list, in the workshop's own order. Its settings
-      // live in a browser this page cannot see, so the list is read from the
-      // table Settings publishes to.
+      // The workshop's own lists, in the workshop's own order. Its settings
+      // live in a browser this page cannot see, so they are read from the
+      // table Settings publishes to, with what is on real units as the
+      // fallback.
       setBrands(await fetchPublicBrands(rows.map(c => c.brand)))
+      const lookup = await fetchPublicModels(rows)
+      setModelLookup(() => lookup)
     }
     loadClosures()
     loadCatalogue()
   }, [todayStr])
 
 
-  const modelsFor = brand => [...new Set(
-    catalogue.filter(c => c.brand === brand && c.model).map(c => c.model)
-  )].sort((a, b) => a.localeCompare(b))
+
 
   // Counting visits. Three events, no cookies, nothing identifying — see
   // src/lib/analytics.js. 'started' is the first field anyone touches, which
@@ -337,16 +341,16 @@ export default function BookingScreen() {
               </Field>
 
               <Field label="Model">
-                {modelsFor(item.brand).length > 0 ? (
+                {modelLookup(item.brand).length > 0 ? (
                   <>
                     <select className={inputCls}
-                      value={modelsFor(item.brand).includes(item.model) || !item.model ? item.model : OTHER_MODEL}
+                      value={modelLookup(item.brand).includes(item.model) || !item.model ? item.model : OTHER_MODEL}
                       onChange={e => setItem(i, 'model', e.target.value === OTHER_MODEL ? ' ' : e.target.value)}>
                       <option value="">Choose…</option>
-                      {modelsFor(item.brand).map(m => <option key={m} value={m}>{m}</option>)}
+                      {modelLookup(item.brand).map(m => <option key={m} value={m}>{m}</option>)}
                       <option value={OTHER_MODEL}>Not listed…</option>
                     </select>
-                    {item.model && !modelsFor(item.brand).includes(item.model) && (
+                    {item.model && !modelLookup(item.brand).includes(item.model) && (
                       <input className={`${inputCls} mt-2`} value={item.model.trim()}
                         onChange={e => setItem(i, 'model', e.target.value || ' ')}
                         placeholder="Which model?" autoFocus />

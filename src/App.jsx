@@ -16,7 +16,7 @@ import BookingScreen from './screens/BookingScreen'
 import IntervalScreen from './screens/IntervalScreen'
 import LoginScreen from './screens/LoginScreen'
 import FloatingTimer from './components/FloatingTimer'
-import { publishBrands } from './lib/brands'
+import { publishBrands, publishModels } from './lib/publicLists'
 
 function TodoAlertModal({ todos, onToggle, onClose }) {
   return (
@@ -121,6 +121,7 @@ function MainApp() {
     publishBrands(brands, booking).catch(e => console.warn('[public_settings] brands', e.message))
   }, [settings?.brands, settings?.bookingBrands])
 
+
   // Show alert for today's incomplete todos once on load
   useEffect(() => {
     if (todoAlertShown || !data.todos.length) return
@@ -180,10 +181,25 @@ function MainApp() {
       const deleted = new Set(sModels[`_deleted_${brand}`] || [])
       const fromDB = derived[brand] ? [...derived[brand]].filter(m => !deleted.has(m)) : []
       const fromSettings = (sModels[brand] || []).filter(m => !deleted.has(m))
-      result[brand] = [...new Set([...fromDB, ...fromSettings])].sort()
+      // Settings order first — it is the one chosen by hand, and sorting the
+      // merged list alphabetically threw it away. Models that have only ever
+      // appeared on a job go after it, in alphabetical order.
+      const extras = [...new Set(fromDB)].filter(m => !fromSettings.includes(m)).sort()
+      result[brand] = [...fromSettings, ...extras]
     }
     return result
   })()
+
+  // And the models under them, same reasoning. Keyed on a signature of the
+  // list rather than the object: mergedModels is rebuilt on every render, and
+  // depending on it directly would upsert on every render too.
+  const modelsSignature = JSON.stringify(mergedModels)
+  useEffect(() => {
+    if (!Object.keys(mergedModels).length) return
+    publishModels(mergedModels, settings?.bookingModels)
+      .catch(e => console.warn('[public_settings] models', e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelsSignature, settings?.bookingModels])
 
   // Merge label overrides into STATUS_CONFIG
   const statusConfig = Object.fromEntries(

@@ -1,0 +1,85 @@
+import { supabase } from './supabase'
+import { DEFAULT_BRANDS, PUBLIC_BRAND_EXCLUDE } from '../constants'
+
+/**
+ * What the public booking form offers, and in what order.
+ *
+ * The workshop's lists live in this browser's storage, where the booking page
+ * cannot reach them: that page runs on a customer's phone with no login. Both
+ * go through public_settings, the key/value table the turnaround days already
+ * use — a row each, no table to create.
+ */
+
+const BRANDS_KEY = 'booking_brands'
+const MODELS_KEY = 'booking_models'
+
+async function put(key, value) {
+  const { error } = await supabase
+    .from('public_settings')
+    .upsert({ key, value: JSON.stringify(value), updated_at: new Date().toISOString() },
+            { onConflict: 'key' })
+  if (error) throw new Error(error.message)
+  return value
+}
+
+async function get(key) {
+  const { data } = await supabase.from('public_settings').select('value').eq('key', key).maybeSingle()
+  try { return JSON.parse(data?.value || 'null') } catch { return null }
+}
+
+// ── Brands ───────────────────────────────────────────────────────────────────
+
+/** Push the workshop's list, in its order, to where the booking form reads. */
+export const publishBrands = (brands, bookingBrands) =>
+  put(BRANDS_KEY, brands.filter(b => bookingBrands.includes(b)))
+
+/**
+ * Falls back to what the form used to do — brands seen on real units, plus the
+ * standing list — so it keeps working before anything is published and never
+ * ends up with nothing to offer.
+ */
+export async function fetchPublicBrands(catalogueBrands = []) {
+  const list = await get(BRANDS_KEY)
+  if (Array.isArray(list) && list.length) return list.filter(Boolean)
+
+  return [...new Set([...catalogueBrands, ...DEFAULT_BRANDS])]
+    .filter(b => b && !PUBLIC_BRAND_EXCLUDE.includes(b))
+    .sort((a, b) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b)))
+}
+
+// ── Models ───────────────────────────────────────────────────────────────────
+
+/**
+ * A brand with no entry here offers everything it has: that is what the form
+ * did before any of this, and silence should not empty a dropdown.
+ */
+export const modelsTicked = (bookingModels, brand, models) =>
+  bookingModels?.[brand] ?? models ?? []
+
+/** `{ Fox: ['36', '38'], … }` — only the ticked ones, in the order shown. */
+export function publishModels(models, bookingModels) {
+  const out = {}
+  for (const [brand, list] of Object.entries(models || {})) {
+    if (brand.startsWith('_deleted_') || !list?.length) continue
+    const ticked = modelsTicked(bookingModels, brand, list)
+    const chosen = list.filter(m => ticked.includes(m))
+    if (chosen.length) out[brand] = chosen
+  }
+  return put(MODELS_KEY, out)
+}
+
+/** The models offered for one brand, falling back to those seen on real units. */
+export async function fetchPublicModels(catalogue = []) {
+  const published = await get(MODELS_KEY)
+  const fromCatalogue = {}
+  for (const row of catalogue) {
+    if (!row.brand || !row.model) continue
+    ;(fromCatalogue[row.brand] ||= new Set()).add(row.model)
+  }
+
+  return brand => {
+    const list = published?.[brand]
+    if (Array.isArray(list) && list.length) return list
+    return [...(fromCatalogue[brand] || [])].sort((a, b) => a.localeCompare(b))
+  }
+}

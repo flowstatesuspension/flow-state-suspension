@@ -4,7 +4,7 @@ import { STATUS_ORDER, PUBLIC_BRAND_EXCLUDE } from '../constants'
 import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCSV } from '../lib/promoJobs'
 import { listServices, PACKAGE_FORMATS, PARCEL_DEFAULTS } from '../lib/clickDrop'
 import { loadSpecs, clearSpecsCache, uploadSpecs, revertSpecs } from '../lib/specs'
-import { publishBrands } from '../lib/brands'
+import { publishBrands, publishModels, modelsTicked } from '../lib/publicLists'
 import { sourceHosts } from '../lib/specsImport'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
@@ -302,39 +302,83 @@ function BrandRow({ brand, onBooking, saving, first, last, onUp, onDown, onToggl
   )
 }
 
-function ModelEditor({ brands, models, settingsModels, onChange }) {
+function ModelEditor({ brands, models, settingsModels, bookingModels, onChange }) {
   const [activeBrand, setActiveBrand] = useState(brands[0] || '')
   const [newModel, setNewModel] = useState('')
   const [saving, setSaving] = useState(null)
+  const [error, setError] = useState(null)
+  const [published, setPublished] = useState(false)
 
   const currentModels = models[activeBrand] || []
+  const ticked = modelsTicked(bookingModels, activeBrand, currentModels)
+
+  /**
+   * Settings is what publishes the customers' copy, so every change here goes
+   * to the table the booking form reads as well as to this browser.
+   */
+  async function apply(nextSettingsModels, nextBooking) {
+    onChange(nextSettingsModels, nextBooking)
+    setError(null)
+    try {
+      // What the form should offer is the list as shown, which includes models
+      // that have only ever appeared on a job.
+      const shown = { ...models, [activeBrand]: nextSettingsModels[activeBrand] ?? currentModels }
+      await publishModels(shown, nextBooking)
+      setPublished(true)
+      setTimeout(() => setPublished(false), 1800)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  const withTicks = list => ({ ...(bookingModels || {}), [activeBrand]: list })
 
   async function renameModel(oldVal, newVal) {
     setSaving(oldVal)
     await supabase.from('units').update({ model: newVal }).eq('brand', activeBrand).eq('model', oldVal)
-    const updated = {
-      ...settingsModels,
-      [activeBrand]: (settingsModels[activeBrand] || []).map(m => m === oldVal ? newVal : m),
-      // also rename in deleted list if present
-      [`_deleted_${activeBrand}`]: (settingsModels[`_deleted_${activeBrand}`] || []).filter(m => m !== oldVal),
-    }
-    onChange(updated)
+    await apply(
+      {
+        ...settingsModels,
+        [activeBrand]: currentModels.map(m => (m === oldVal ? newVal : m)),
+        [`_deleted_${activeBrand}`]: (settingsModels[`_deleted_${activeBrand}`] || []).filter(m => m !== oldVal),
+      },
+      withTicks(ticked.map(m => (m === oldVal ? newVal : m))),
+    )
     setSaving(null)
   }
 
   function addModel() {
     const m = newModel.trim()
     if (!m || currentModels.includes(m)) return
-    onChange({ ...settingsModels, [activeBrand]: [...(settingsModels[activeBrand] || []), m] })
+    apply({ ...settingsModels, [activeBrand]: [...currentModels, m] }, withTicks([...ticked, m]))
     setNewModel('')
   }
 
   function removeModel(m) {
-    onChange({
-      ...settingsModels,
-      [activeBrand]: (settingsModels[activeBrand] || []).filter(x => x !== m),
-      [`_deleted_${activeBrand}`]: [...(settingsModels[`_deleted_${activeBrand}`] || []), m],
-    })
+    apply(
+      {
+        ...settingsModels,
+        [activeBrand]: currentModels.filter(x => x !== m),
+        [`_deleted_${activeBrand}`]: [...(settingsModels[`_deleted_${activeBrand}`] || []), m],
+      },
+      withTicks(ticked.filter(x => x !== m)),
+    )
+  }
+
+  // Moving one pins the whole shown list into settings — until then the order
+  // is whatever the merge produced, and there is nothing to reorder.
+  function move(i, by) {
+    const to = i + by
+    if (to < 0 || to >= currentModels.length) return
+    const next = [...currentModels]
+    const held = next[i]
+    next[i] = next[to]
+    next[to] = held
+    apply({ ...settingsModels, [activeBrand]: next }, withTicks(ticked))
+  }
+
+  function toggle(m) {
+    apply(settingsModels, withTicks(ticked.includes(m) ? ticked.filter(x => x !== m) : [...ticked, m]))
   }
 
   return (
@@ -347,14 +391,26 @@ function ModelEditor({ brands, models, settingsModels, onChange }) {
           </button>
         ))}
       </div>
-      <p className="text-xs text-slate-400 px-4 pt-2 pb-1">Auto-populated from job history. Rename or remove below.</p>
-      <div className="max-h-56 overflow-y-auto">
+      <p className="text-xs text-slate-400 px-4 pt-2 pb-1 leading-relaxed">
+        Filled in from job history, and from anything you add. Tick the ones customers
+        may pick; the arrows set the order they are offered in.
+      </p>
+      <div className="max-h-72 overflow-y-auto">
         {currentModels.length === 0 && (
           <p className="text-xs text-slate-400 px-4 py-3">No models for {activeBrand}</p>
         )}
-        {currentModels.map(m => (
-          <EditableRow key={m} value={m} saving={saving === m}
-            onSave={v => renameModel(m, v)}
+        {currentModels.map((m, i) => (
+          <BrandRow
+            key={m}
+            brand={m}
+            onBooking={ticked.includes(m)}
+            saving={saving === m}
+            first={i === 0}
+            last={i === currentModels.length - 1}
+            onUp={() => move(i, -1)}
+            onDown={() => move(i, 1)}
+            onToggle={() => toggle(m)}
+            onRename={v => renameModel(m, v)}
             onRemove={() => removeModel(m)}
           />
         ))}
@@ -366,6 +422,8 @@ function ModelEditor({ brands, models, settingsModels, onChange }) {
           className="flex-1 border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm" />
         <button onClick={addModel} className="px-3 py-1.5 rounded-lg bg-sky-500 text-white text-sm font-semibold">Add</button>
       </div>
+      {error && <p className="px-4 pb-3 text-xs text-red-500">{error}</p>}
+      {published && !error && <p className="px-4 pb-3 text-xs text-green-600">Booking form updated</p>}
     </div>
   )
 }
@@ -919,7 +977,8 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
             brands={settings.brands}
             models={settings.models}
             settingsModels={settings.models}
-            onChange={v => patch('models', v)}
+            bookingModels={settings.bookingModels}
+            onChange={(models, bookingModels) => updateSettings({ models, bookingModels })}
           />
         </Accordion>
 
