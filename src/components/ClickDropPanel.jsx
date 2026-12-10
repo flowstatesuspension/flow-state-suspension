@@ -47,6 +47,7 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
   const [servicesError, setServicesError] = useState(null)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState(null)
+  const [unrecorded, setUnrecorded] = useState(null)
   const [sent, setSent] = useState(sentAlready)
   const [despatching, setDespatching] = useState(false)
   const [despatched, setDespatched] = useState(false)
@@ -109,8 +110,17 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
         })),
         specialInstructions: job?.notes || '',
       })
-      await recordOrderOnJob(job.id, result)
+      // The order exists at Royal Mail the moment that call returns. Writing
+      // it to the job can still fail — the columns may not be there yet — and
+      // if that threw, this would report failure for an order that was really
+      // created, and the obvious next move would be to tap again and make a
+      // second one. So the order is shown as sent either way, with a note.
       setSent(result)
+      try {
+        await recordOrderOnJob(job.id, result)
+      } catch (e) {
+        setUnrecorded(e.message)
+      }
     } catch (e) {
       setError(e.message)
     } finally {
@@ -157,6 +167,13 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
         <p className="text-[11px] text-slate-400 mt-1.5">
           Buy and print the label in Click &amp; Drop — a pay as you go account can't return it here.
         </p>
+        {unrecorded && (
+          <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5 leading-snug">
+            The order was created, but it could not be saved against this job, so reopening will offer
+            to send it again — write the number down. Run <b>supabase-clickdrop.sql</b> and it will stick next time.
+            <span className="block text-amber-600/80 mt-0.5">{unrecorded}</span>
+          </p>
+        )}
         {error && <p className="text-[11px] text-red-600 mt-1.5">{error}</p>}
         <button type="button" onClick={despatch} disabled={despatching || despatched}
           className="mt-2 w-full py-1.5 rounded-lg text-[11px] font-bold text-violet-700 bg-violet-50 border border-violet-200 active:bg-violet-100 disabled:opacity-50">
