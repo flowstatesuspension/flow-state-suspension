@@ -1,10 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { STATUS_ORDER, PUBLIC_BRAND_EXCLUDE } from '../constants'
 import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCSV } from '../lib/promoJobs'
 import { listServices, PACKAGE_FORMATS, PARCEL_DEFAULTS } from '../lib/clickDrop'
 import { loadSpecs, clearSpecsCache, uploadSpecs, revertSpecs } from '../lib/specs'
 import { publishBrands, publishModels, publishWorkshopLists, modelsTicked } from '../lib/publicLists'
+import { useDragReorder } from '../hooks/useDragReorder'
+import GripIcon from '../components/GripIcon'
 import { sourceHosts } from '../lib/specsImport'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
@@ -180,13 +182,9 @@ function BrandEditor({ brands, bookingBrands, models, bookingModels, onChange })
     setSaving(null)
   }
 
-  function move(i, by) {
-    const to = i + by
-    if (to < 0 || to >= brands.length) return
+  function reorder(from, to) {
     const next = [...brands]
-    const held = next[i]
-    next[i] = next[to]
-    next[to] = held
+    next.splice(to, 0, next.splice(from, 1)[0])
     apply(next, bookingBrands)
   }
 
@@ -204,26 +202,26 @@ function BrandEditor({ brands, bookingBrands, models, bookingModels, onChange })
   return (
     <div>
       <p className="px-4 pt-3 pb-2 text-[11px] leading-relaxed text-slate-400">
-        This order is the order everywhere — here and on the booking form. Tick a
-        brand to offer it to customers; untick one you service but would rather
-        not have booked online.
+        Drag by the handle to set the order — it is the order everywhere, here
+        and on the booking form. Tick a brand to offer it to customers; untick
+        one you service but would rather not have booked online.
       </p>
 
-      {brands.map((b, i) => (
-        <BrandRow
-          key={b}
-          brand={b}
-          onBooking={bookingBrands.includes(b)}
-          saving={saving === b}
-          first={i === 0}
-          last={i === brands.length - 1}
-          onUp={() => move(i, -1)}
-          onDown={() => move(i, 1)}
-          onToggle={() => toggle(b)}
-          onRename={v => renameBrand(b, v)}
-          onRemove={() => apply(brands.filter(x => x !== b), bookingBrands.filter(x => x !== b))}
-        />
-      ))}
+      <ReorderableRows items={brands} onReorder={reorder}>
+        {(b, i, drag) => (
+          <BrandRow
+            key={b}
+            brand={b}
+            onBooking={bookingBrands.includes(b)}
+            saving={saving === b}
+            dragHandle={drag.dragHandle}
+            rowStyle={drag.rowStyle}
+            onToggle={() => toggle(b)}
+            onRename={v => renameBrand(b, v)}
+            onRemove={() => apply(brands.filter(x => x !== b), bookingBrands.filter(x => x !== b))}
+          />
+        )}
+      </ReorderableRows>
 
       <div className="flex gap-2 px-4 py-3">
         <input value={newBrand} onChange={e => setNewBrand(e.target.value)}
@@ -239,7 +237,7 @@ function BrandEditor({ brands, bookingBrands, models, bookingModels, onChange })
   )
 }
 
-function BrandRow({ brand, onBooking, saving, first, last, onUp, onDown, onToggle, onRename, onRemove }) {
+function BrandRow({ brand, onBooking, saving, dragHandle, rowStyle, onToggle, onRename, onRemove }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(brand)
 
@@ -265,20 +263,12 @@ function BrandRow({ brand, onBooking, saving, first, last, onUp, onDown, onToggl
   }
 
   return (
-    <div className="flex items-center gap-2 px-4 py-2 border-b border-slate-50 last:border-0">
-      <div className="flex flex-col shrink-0 -my-1">
-        <button onClick={onUp} disabled={first} aria-label={`Move ${brand} up`}
-          className="text-slate-300 active:text-sky-500 disabled:opacity-25 leading-none p-0.5">
-          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="m5 15 7-7 7 7" />
-          </svg>
-        </button>
-        <button onClick={onDown} disabled={last} aria-label={`Move ${brand} down`}
-          className="text-slate-300 active:text-sky-500 disabled:opacity-25 leading-none p-0.5">
-          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="m19 9-7 7-7-7" />
-          </svg>
-        </button>
+    <div data-reorder-row style={rowStyle}
+      className="flex items-center gap-2 px-2 py-2 bg-white border-b border-slate-50 last:border-0">
+      <div {...dragHandle}
+        aria-label={`Reorder ${brand}`}
+        className="shrink-0 w-7 h-8 flex items-center justify-center text-slate-300 active:text-sky-500 cursor-grab active:cursor-grabbing select-none touch-none">
+        <GripIcon className="w-4 h-4" />
       </div>
 
       <span className="flex-1 text-sm text-slate-700 truncate">{brand}</span>
@@ -301,7 +291,21 @@ function BrandRow({ brand, onBooking, saving, first, last, onUp, onDown, onToggl
       </button>
 
       <button onClick={() => { setDraft(brand); setEditing(true) }} className="text-sky-500 text-xs font-medium shrink-0">Edit</button>
-      <button onClick={onRemove} className="text-red-400 text-xs font-medium shrink-0">Remove</button>
+      <button onClick={onRemove} className="text-red-400 text-xs font-medium shrink-0 pr-1">Remove</button>
+    </div>
+  )
+}
+
+/** The rows plus the drag wiring, shared by the brand and model editors. */
+function ReorderableRows({ items, onReorder, children }) {
+  const listRef = useRef(null)
+  const { handleProps, rowStyle, isDragging } = useDragReorder({
+    containerRef: listRef,
+    onReorder,
+  })
+  return (
+    <div ref={listRef} style={{ touchAction: isDragging ? 'none' : undefined }}>
+      {items.map((item, i) => children(item, i, { dragHandle: handleProps(i), rowStyle: rowStyle(i) }))}
     </div>
   )
 }
@@ -372,15 +376,11 @@ function ModelEditor({ brands, bookingBrands, models, settingsModels, bookingMod
     )
   }
 
-  // Moving one pins the whole shown list into settings — until then the order
-  // is whatever the merge produced, and there is nothing to reorder.
-  function move(i, by) {
-    const to = i + by
-    if (to < 0 || to >= currentModels.length) return
+  // Dragging one pins the whole shown list into settings — until then the
+  // order is whatever the merge produced, and there is nothing to reorder.
+  function reorder(from, to) {
     const next = [...currentModels]
-    const held = next[i]
-    next[i] = next[to]
-    next[to] = held
+    next.splice(to, 0, next.splice(from, 1)[0])
     apply({ ...settingsModels, [activeBrand]: next }, withTicks(ticked))
   }
 
@@ -399,28 +399,28 @@ function ModelEditor({ brands, bookingBrands, models, settingsModels, bookingMod
         ))}
       </div>
       <p className="text-xs text-slate-400 px-4 pt-2 pb-1 leading-relaxed">
-        Filled in from job history, and from anything you add. Tick the ones customers
-        may pick; the arrows set the order they are offered in.
+        Filled in from job history, and from anything you add. Tick the ones
+        customers may pick; drag by the handle to set the order.
       </p>
       <div className="max-h-72 overflow-y-auto">
         {currentModels.length === 0 && (
           <p className="text-xs text-slate-400 px-4 py-3">No models for {activeBrand}</p>
         )}
-        {currentModels.map((m, i) => (
-          <BrandRow
-            key={m}
-            brand={m}
-            onBooking={ticked.includes(m)}
-            saving={saving === m}
-            first={i === 0}
-            last={i === currentModels.length - 1}
-            onUp={() => move(i, -1)}
-            onDown={() => move(i, 1)}
-            onToggle={() => toggle(m)}
-            onRename={v => renameModel(m, v)}
-            onRemove={() => removeModel(m)}
-          />
-        ))}
+        <ReorderableRows items={currentModels} onReorder={reorder}>
+          {(m, i, drag) => (
+            <BrandRow
+              key={m}
+              brand={m}
+              onBooking={ticked.includes(m)}
+              saving={saving === m}
+              dragHandle={drag.dragHandle}
+              rowStyle={drag.rowStyle}
+              onToggle={() => toggle(m)}
+              onRename={v => renameModel(m, v)}
+              onRemove={() => removeModel(m)}
+            />
+          )}
+        </ReorderableRows>
       </div>
       <div className="flex gap-2 px-4 py-3 border-t border-slate-100">
         <input value={newModel} onChange={e => setNewModel(e.target.value)}
