@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
+import { useCoarsePointer } from '../hooks/useCoarsePointer'
 import { format } from 'date-fns'
 import { estimate, riderType, gaugePosition } from '../lib/serviceIntervals'
 import PublicHeader from '../components/PublicHeader'
@@ -164,20 +165,6 @@ function Chip({ on, onClick, label, hint }) {
  * listens for changes because a tablet gains a fine pointer the moment a
  * trackpad case is attached.
  */
-function useCoarsePointer() {
-  const query = '(pointer: coarse)'
-  const [coarse, setCoarse] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia?.(query).matches === true
-  )
-  useEffect(() => {
-    const mq = window.matchMedia?.(query)
-    if (!mq) return
-    const onChange = e => setCoarse(e.matches)
-    mq.addEventListener?.('change', onChange)
-    return () => mq.removeEventListener?.('change', onChange)
-  }, [])
-  return coarse
-}
 
 const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
