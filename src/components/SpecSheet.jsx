@@ -246,7 +246,7 @@ export default function SpecSheet({ unit, settings, onClose }) {
                 )}
 
                 <p className="text-[10px] text-slate-400 text-center pt-2">
-                  {specs.cards.length} cards · {specs.source?.app} · read {specs.source?.read}
+                  {specs.cards.length} cards · manuals read {(specs.origin || specs.source)?.read}
                 </p>
               </>
             )}

@@ -1,3 +1,6 @@
+import { supabase } from './supabase'
+import { normaliseSpecs } from './specsImport'
+
 /**
  * Workshop spec cards: torques, oils and IFP figures per component.
  *
@@ -10,15 +13,72 @@
 let cache = null
 let inflight = null
 
+async function fromBuild() {
+  const res = await fetch('/specs.json', { cache: 'no-cache' })
+  if (!res.ok) throw new Error(`Spec cards failed to load (${res.status})`)
+  const data = await res.json()
+  return { ...data, stored: false }
+}
+
+/**
+ * An uploaded set beats the one in the build, so a newer file put in on the
+ * laptop is on the phone too. Anything wrong with the table — not created,
+ * offline, empty — falls back to what shipped, because a mechanic wanting a
+ * torque figure should never be told to fix a database.
+ */
+async function fromDatabase() {
+  const { data, error } = await supabase
+    .from('spec_data')
+    .select('data, label, updated_at')
+    .eq('id', 1)
+    .maybeSingle()
+  if (error || !data?.data) return null
+  return { ...data.data, stored: true, storedLabel: data.label || null, storedAt: data.updated_at }
+}
+
 export async function loadSpecs() {
   if (cache) return cache
   if (!inflight) {
-    inflight = fetch('/specs.json', { cache: 'no-cache' })
-      .then(r => { if (!r.ok) throw new Error(`Spec cards failed to load (${r.status})`); return r.json() })
-      .then(d => { cache = d; inflight = null; return d })
-      .catch(e => { inflight = null; throw e })
+    inflight = (async () => {
+      let out = null
+      try { out = await fromDatabase() } catch { out = null }
+      if (!out) out = await fromBuild()
+      cache = out
+      inflight = null
+      return out
+    })().catch(e => { inflight = null; throw e })
   }
   return inflight
+}
+
+/** Replace the stored set from a file. Returns what was read. */
+export async function uploadSpecs(file) {
+  const text = await file.text()
+  let raw
+  try { raw = JSON.parse(text) } catch { throw new Error('That file is not JSON.') }
+
+  const data = normaliseSpecs(raw, { label: file.name })
+  const { error } = await supabase.from('spec_data').upsert({
+    id: 1,
+    data,
+    label: file.name,
+    card_count: data.cards.length,
+    updated_at: new Date().toISOString(),
+  })
+  if (error) {
+    throw new Error(error.code === 'PGRST205' || error.code === '42P01'
+      ? 'Run supabase-specs.sql in the SQL editor first.'
+      : error.message)
+  }
+  clearSpecsCache()
+  return data
+}
+
+/** Throw the uploaded set away and go back to the one in the build. */
+export async function revertSpecs() {
+  const { error } = await supabase.from('spec_data').delete().eq('id', 1)
+  if (error) throw new Error(error.message)
+  clearSpecsCache()
 }
 
 /** Forget the copy in memory so the next open re-reads the file. */

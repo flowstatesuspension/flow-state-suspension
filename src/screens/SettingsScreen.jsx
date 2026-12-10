@@ -3,7 +3,8 @@ import { supabase } from '../lib/supabase'
 import { STATUS_ORDER } from '../constants'
 import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCSV } from '../lib/promoJobs'
 import { listServices, PACKAGE_FORMATS, PARCEL_DEFAULTS } from '../lib/clickDrop'
-import { loadSpecs, clearSpecsCache } from '../lib/specs'
+import { loadSpecs, clearSpecsCache, uploadSpecs, revertSpecs } from '../lib/specs'
+import { sourceHosts } from '../lib/specsImport'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
 // whether the phone is running the build that was just deployed, or an older
@@ -361,11 +362,46 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
     return () => { cancelled = true }
   }, [])
 
+  const [specsMsg, setSpecsMsg] = useState(null)
+  const [specsArmed, setSpecsArmed] = useState(false)
+
   async function reloadSpecs() {
     setSpecsBusy(true)
     setSpecsError(null)
     clearSpecsCache()
     try { setSpecs(await loadSpecs()) } catch (e) { setSpecsError(e.message) } finally { setSpecsBusy(false) }
+  }
+
+  async function handleSpecsUpload(file) {
+    if (!file) return
+    setSpecsBusy(true)
+    setSpecsError(null)
+    setSpecsMsg(null)
+    try {
+      const data = await uploadSpecs(file)
+      setSpecs({ ...data, stored: true, storedLabel: file.name })
+      setSpecsMsg(`Loaded ${data.cards.length} card${data.cards.length === 1 ? '' : 's'} from ${file.name}`)
+    } catch (e) {
+      setSpecsError(e.message)
+    } finally {
+      setSpecsBusy(false)
+    }
+  }
+
+  async function handleSpecsRevert() {
+    setSpecsBusy(true)
+    setSpecsError(null)
+    setSpecsMsg(null)
+    try {
+      await revertSpecs()
+      setSpecs(await loadSpecs())
+      setSpecsMsg('Back to the cards that ship with the app')
+    } catch (e) {
+      setSpecsError(e.message)
+    } finally {
+      setSpecsBusy(false)
+      setSpecsArmed(false)
+    }
   }
 
   // ── Send It defaults: the parcel, and which Royal Mail service ────────────
@@ -548,7 +584,7 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
             subtitle={specsError
               ? 'Not loaded'
               : specs
-                ? `${specs.cards.length} cards · ${Object.keys(specs.brands || {}).length} brands`
+                ? `${specs.cards.length} card${specs.cards.length === 1 ? '' : 's'} · ${Object.keys(specs.brands || {}).length} brands`
                 : 'Loading…'}
           >
             <FieldRow label="Torque Units">
@@ -579,34 +615,91 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
               </span>
             </button>
 
+            {/* Where the figures come from. Listed rather than summarised:
+                "check the manual" means nothing without the manual's address. */}
             <div className="px-4 py-3 border-t border-slate-50">
               <div className="flex items-center justify-between">
-                <p className="text-sm text-slate-600">Card Data</p>
+                <p className="text-sm text-slate-600">Sources</p>
                 <button type="button" onClick={reloadSpecs} disabled={specsBusy}
                   className="text-xs font-semibold text-sky-600 active:text-sky-800 disabled:opacity-50">
-                  {specsBusy ? 'Reloading…' : 'Reload'}
+                  {specsBusy ? 'Working…' : 'Reload'}
                 </button>
               </div>
-              {specsError ? (
-                <p className="text-xs text-red-500 mt-1.5">{specsError}</p>
-              ) : specs ? (
+
+              {specsError && <p className="text-xs text-red-500 mt-1.5">{specsError}</p>}
+              {specsMsg && <p className="text-xs text-green-600 mt-1.5">{specsMsg}</p>}
+
+              {specs && (
                 <>
-                  <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-                    {specs.cards.length} cards, {Object.values(specs.brands || {}).map(b => b.name).join(' · ')}.
+                  <div className="mt-2 space-y-1.5">
+                    {Object.entries(specs.brands || {}).map(([key, b]) => (
+                      <div key={key} className="flex items-baseline gap-2">
+                        <span className="text-[12px] font-semibold text-slate-700 w-20 shrink-0">{b.name}</span>
+                        <span className="text-[11px] text-slate-400 shrink-0">{b.count ?? 0} cards</span>
+                        {b.home ? (
+                          <a href={b.home} target="_blank" rel="noopener noreferrer"
+                            className="text-[11px] text-sky-600 truncate ml-auto text-right">
+                            {b.homeLabel || b.home.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]} ↗
+                          </a>
+                        ) : <span className="ml-auto" />}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                    {sourceHosts(specs).slice(0, 6).map(h => (
+                      <span key={h.host} className="text-[10px] text-slate-400">
+                        {h.host} <b className="text-slate-500">{h.count}</b>
+                      </span>
+                    ))}
+                  </div>
+
+                  <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
+                    {specs.stored
+                      ? `Uploaded${specs.storedLabel ? ` from ${specs.storedLabel}` : ''}.`
+                      : 'The set that ships with the app.'}{' '}
+                    {specs.cards.length} card{specs.cards.length === 1 ? '' : 's'}. Built {(specs.origin || specs.source)?.built || '—'},
+                    manuals read {(specs.origin || specs.source)?.read || '—'}.
                   </p>
                   <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-                    From {specs.source?.app}{specs.source?.by ? ` by ${specs.source.by}` : ''}, {specs.source?.permission?.toLowerCase()}.
-                    Built {specs.source?.built}, manuals read {specs.source?.read}. Imported {specs.source?.imported}.
-                  </p>
-                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-                    Figures come from the makers' own service documents and change with model year —
-                    check the card's links before trusting a number on an unfamiliar unit.
+                    Figures change with model year — the links above are the documents they came from,
+                    and each card carries its own.
                   </p>
                 </>
-              ) : (
-                <p className="text-xs text-slate-400 mt-1.5">Loading…</p>
               )}
             </div>
+
+            <label className="w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 active:bg-slate-50 cursor-pointer">
+              <div className="flex-1">
+                <p className="text-sm font-medium text-slate-800">Upload New Cards</p>
+                <p className="text-xs text-slate-400">
+                  A JSON export, converted on the way in. Goes to every device.
+                </p>
+              </div>
+              <svg viewBox="0 0 24 24" className="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M7.5 7.5 12 3m0 0 4.5 4.5M12 3v13.5" /></svg>
+              <input type="file" accept=".json,application/json" className="hidden" disabled={specsBusy}
+                onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; handleSpecsUpload(f) }} />
+            </label>
+
+            {specs?.stored && (
+              <button
+                onClick={() => (specsArmed ? handleSpecsRevert() : setSpecsArmed(true))}
+                disabled={specsBusy}
+                className={`w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 disabled:opacity-50 ${
+                  specsArmed ? 'bg-red-50 active:bg-red-100' : 'active:bg-slate-50'
+                }`}
+              >
+                <div className="flex-1">
+                  <p className={`text-sm font-medium ${specsArmed ? 'text-red-600' : 'text-slate-800'}`}>
+                    {specsArmed ? 'Tap again to drop the uploaded cards' : 'Use the Built-in Cards'}
+                  </p>
+                  <p className={`text-xs ${specsArmed ? 'text-red-400' : 'text-slate-400'}`}>
+                    {specsArmed ? 'The uploaded file is not kept' : 'Discards the upload on every device'}
+                  </p>
+                </div>
+              </button>
+            )}
+
           </SubAccordion>
 
           <SubAccordion
