@@ -32,8 +32,12 @@ async function getWorker() {
         // Serials are upper case letters and digits. Telling it so stops
         // "S" becoming "5" half the time, and rules out punctuation entirely.
         tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',
-        // A sticker is a few short lines, not a page of prose.
-        tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+        // The guide box is a thin band holding one line. Telling it that beats
+        // SPARSE_TEXT, which goes looking for scattered text that is not there.
+        tessedit_pageseg_mode: PSM.SINGLE_LINE,
+        // Without this it guesses the resolution and warns; a crop blown up
+        // for reading is about this.
+        user_defined_dpi: '300',
       })
       return worker
     })().catch(e => { workerPromise = null; throw e })
@@ -113,31 +117,23 @@ export function cropToGuide(video, guideRect) {
   const sw = guideRect.width / scale
   const sh = guideRect.height / scale
 
+  // Aim for a band about this tall. At 720p the crop is small and wants
+  // enlarging; at 4K it already has the detail and blowing it up further only
+  // makes a slower, no better picture.
+  const TARGET_HEIGHT = 420
+  const zoom = Math.min(4, Math.max(1, TARGET_HEIGHT / sh))
+
   const out = document.createElement('canvas')
-  const zoom = 3
   out.width = Math.round(sw * zoom)
   out.height = Math.round(sh * zoom)
   const ctx = out.getContext('2d', { willReadFrequently: true })
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(video, sx, sy, sw, sh, 0, 0, out.width, out.height)
 
-  // Grey and stretched: engraved or printed serials on an anodised leg are
-  // low contrast, and the recogniser wants black on white.
-  const img = ctx.getImageData(0, 0, out.width, out.height)
-  const px = img.data
-  let min = 255
-  let max = 0
-  for (let i = 0; i < px.length; i += 4) {
-    const grey = (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) | 0
-    px[i] = px[i + 1] = px[i + 2] = grey
-    if (grey < min) min = grey
-    if (grey > max) max = grey
-  }
-  const span = Math.max(1, max - min)
-  for (let i = 0; i < px.length; i += 4) {
-    const v = ((px[i] - min) / span) * 255
-    px[i] = px[i + 1] = px[i + 2] = v
-  }
-  ctx.putImageData(img, 0, 0)
+  // No thresholding here on purpose. Tesseract binarises the image itself,
+  // and measured against blurred low-contrast captures, every attempt of mine
+  // to help — a contrast stretch, an Otsu threshold — read worse than handing
+  // it the plain crop. Upscaling is the only preprocessing that earns its place.
   return out
 }
+
