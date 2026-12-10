@@ -14,21 +14,75 @@ import { useEffect, useRef, useState } from 'react'
 export default function SerialScanner({ onFound, onClose }) {
   const videoRef = useRef(null)
   const controlsRef = useRef(null)
+  const trackRef = useRef(null)
   const [error, setError] = useState(null)
   const [starting, setStarting] = useState(true)
+  const [torch, setTorch] = useState(false)
+  const [canTorch, setCanTorch] = useState(false)
+  const [zoom, setZoom] = useState(null)      // null when the camera has no zoom
+  const [patient, setPatient] = useState(false)
+
+  // After a while with nothing read, say so: a sticker with no barcode looks
+  // exactly like one the camera cannot focus on, and both leave you staring.
+  useEffect(() => {
+    if (starting || error) return
+    const t = setTimeout(() => setPatient(true), 9000)
+    return () => clearTimeout(t)
+  }, [starting, error])
+
+  function applyTrack(patch) {
+    const track = trackRef.current
+    if (!track) return
+    track.applyConstraints({ advanced: [patch] }).catch(() => {})
+  }
 
   useEffect(() => {
     let cancelled = false
 
     async function start() {
       try {
-        const { BrowserMultiFormatReader } = await import('@zxing/browser')
+        const [{ BrowserMultiFormatReader }, { DecodeHintType, BarcodeFormat }] = await Promise.all([
+          import('@zxing/browser'),
+          import('@zxing/library'),
+        ])
         if (cancelled) return
-        const reader = new BrowserMultiFormatReader()
-        controlsRef.current = await reader.decodeFromConstraints(
-          // The back camera, and a frame big enough to resolve the thin bars
-          // on a fork sticker.
-          { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+
+        // Only the formats these stickers actually use, and told to work
+        // harder on each frame: a shorter list means more attempts a second
+        // on the ones that matter.
+        const hints = new Map([
+          [DecodeHintType.POSSIBLE_FORMATS, [
+            BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.ITF,
+            BarcodeFormat.DATA_MATRIX, BarcodeFormat.QR_CODE,
+          ]],
+          [DecodeHintType.TRY_HARDER, true],
+        ])
+        // The stream is opened here rather than left to the decoder, so the
+        // track is ours to focus, zoom and light before a frame is read. Asked
+        // the decoder for it instead, it only arrives once decoding is under
+        // way — and on a quick read, not before the sheet has closed.
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        })
+        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return }
+
+        const track = stream.getVideoTracks()[0]
+        trackRef.current = track || null
+        const caps = track?.getCapabilities?.() || {}
+        if (caps.focusMode?.includes('continuous')) {
+          track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {})
+        }
+        if (caps.zoom) {
+          const start = Math.min(caps.zoom.max ?? 1, Math.max(caps.zoom.min ?? 1, 2))
+          setZoom({ ...caps.zoom, value: start })
+          track.applyConstraints({ advanced: [{ zoom: start }] }).catch(() => {})
+        }
+        setCanTorch(Boolean(caps.torch))
+        setStarting(false)
+
+        const reader = new BrowserMultiFormatReader(hints)
+        controlsRef.current = await reader.decodeFromStream(
+          stream,
           videoRef.current,
           (result, err, controls) => {
             if (!result || cancelled) return
@@ -40,7 +94,6 @@ export default function SerialScanner({ onFound, onClose }) {
           },
         )
         if (cancelled) controlsRef.current?.stop()
-        else setStarting(false)
       } catch (e) {
         if (cancelled) return
         setStarting(false)
@@ -55,7 +108,12 @@ export default function SerialScanner({ onFound, onClose }) {
     }
 
     start()
-    return () => { cancelled = true; controlsRef.current?.stop() }
+    return () => {
+      cancelled = true
+      controlsRef.current?.stop()
+      // Ours to open, ours to close: the light stays on otherwise.
+      trackRef.current?.stop()
+    }
   }, [onFound])
 
   return (
@@ -86,13 +144,59 @@ export default function SerialScanner({ onFound, onClose }) {
         )}
       </div>
 
-      <div className="px-5 py-4 safe-bottom shrink-0">
+      <div className="px-5 py-3 safe-bottom shrink-0 space-y-3">
+        {/* Light and zoom, because a barcode on a black fork leg under a bench
+            lamp is the normal case, not the exception. */}
+        {!error && (canTorch || zoom) && (
+          <div className="flex items-center gap-3">
+            {canTorch && (
+              <button
+                type="button"
+                onClick={() => { const next = !torch; setTorch(next); applyTrack({ torch: next }) }}
+                className={`shrink-0 px-3 py-2 rounded-xl text-[12px] font-bold border ${
+                  torch ? 'bg-amber-300 text-slate-900 border-amber-300' : 'bg-white/10 text-white border-white/25'
+                }`}
+              >
+                {torch ? 'Light on' : 'Light'}
+              </button>
+            )}
+            {zoom && (
+              <input
+                type="range"
+                aria-label="Zoom"
+                min={zoom.min ?? 1} max={zoom.max ?? 4} step={zoom.step || 0.1}
+                value={zoom.value}
+                onChange={e => {
+                  const value = Number(e.target.value)
+                  setZoom(z => ({ ...z, value }))
+                  applyTrack({ zoom: value })
+                }}
+                className="flex-1 accent-sky-400"
+              />
+            )}
+          </div>
+        )}
+
         <p className="text-[12px] text-slate-400 text-center leading-relaxed">
           Hold the barcode on the fork leg or shock body inside the frame.
-          <span className="block mt-1 text-slate-500">
-            No barcode? Cancel, then long-press the serial box and choose Scan Text.
-          </span>
         </p>
+
+        {patient && !error && (
+          <div className="rounded-xl bg-white/10 border border-white/20 p-3">
+            <p className="text-[12px] text-slate-200 leading-relaxed">
+              Nothing read yet. Try closer, or turn the light on — and if that sticker
+              has no barcode, only printed digits, this cannot read it.
+            </p>
+            <button type="button" onClick={onClose}
+              className="mt-2 w-full py-2 rounded-lg bg-white text-slate-900 text-[12px] font-bold">
+              Type it instead
+            </button>
+            <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
+              For printed digits: long-press the serial box and choose Scan Text — that is
+              Apple's own reader and it handles text.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   )
