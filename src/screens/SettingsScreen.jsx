@@ -5,6 +5,8 @@ import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCS
 import { listServices, PACKAGE_FORMATS, PARCEL_DEFAULTS } from '../lib/clickDrop'
 import { loadSpecs, clearSpecsCache, uploadSpecs, revertSpecs } from '../lib/specs'
 import { sourceHosts } from '../lib/specsImport'
+import { extractFromPdf } from '../lib/specsExtract'
+import SpecDraftReview from '../components/SpecDraftReview'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
 // whether the phone is running the build that was just deployed, or an older
@@ -364,6 +366,23 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
 
   const [specsMsg, setSpecsMsg] = useState(null)
   const [specsArmed, setSpecsArmed] = useState(false)
+  const [draft, setDraft] = useState(null)       // a card read from a PDF, awaiting review
+  const [reading, setReading] = useState(null)   // the filename being read
+
+  async function readManual(file) {
+    if (!file) return
+    setReading(file.name)
+    setSpecsError(null)
+    setSpecsMsg(null)
+    try {
+      const { card, usage } = await extractFromPdf(file)
+      setDraft({ card, usage, filename: file.name })
+    } catch (e) {
+      setSpecsError(e.message)
+    } finally {
+      setReading(null)
+    }
+  }
 
   async function reloadSpecs() {
     setSpecsBusy(true)
@@ -534,6 +553,20 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
 
   return (
     <div className="flex flex-col h-full bg-slate-50">
+      {draft && (
+        <SpecDraftReview
+          draft={draft.card}
+          usage={draft.usage}
+          filename={draft.filename}
+          onClose={() => setDraft(null)}
+          onSaved={card => {
+            setDraft(null)
+            setSpecsMsg(`Added ${card.name}`)
+            reloadSpecs()
+          }}
+        />
+      )}
+
       <div className="bg-black safe-top shrink-0">
         <div className="px-4 pt-3 pb-4 flex items-center gap-3">
           <img src="/logo.png" alt="logo" className="h-10 w-auto shrink-0" />
@@ -668,6 +701,26 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
                 </>
               )}
             </div>
+
+            {/* A manufacturer's own PDF, read into a draft you check. These
+                figures end up on customers' forks: nothing saves unreviewed. */}
+            <label className={`w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 ${
+              reading ? 'opacity-60' : 'active:bg-slate-50 cursor-pointer'
+            }`}>
+              <div className="flex-1">
+                <p className="text-sm font-medium text-slate-800">Read a Manual</p>
+                <p className="text-xs text-slate-400">
+                  {reading
+                    ? `Reading ${reading}…`
+                    : 'A Fox or SRAM service PDF, drafted into a card for you to check'}
+                </p>
+              </div>
+              {reading
+                ? <span className="text-xs text-sky-600 font-medium">Reading…</span>
+                : <svg viewBox="0 0 24 24" className="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg>}
+              <input type="file" accept="application/pdf,.pdf" className="hidden" disabled={Boolean(reading)}
+                onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; readManual(f) }} />
+            </label>
 
             <label className="w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 active:bg-slate-50 cursor-pointer">
               <div className="flex-1">
