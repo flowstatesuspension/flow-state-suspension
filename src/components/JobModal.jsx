@@ -3,6 +3,7 @@ import { format, addDays, parseISO } from 'date-fns'
 import { STATUS_CONFIG, STATUS_ORDER } from '../constants'
 import { getEntriesForUnit, updateEntryDuration, deleteEntry, formatHMS } from '../lib/timeEntries'
 import { waLink } from '../lib/phone'
+import ClickDropPanel from './ClickDropPanel'
 
 const TODAY = format(new Date(), 'yyyy-MM-dd')
 
@@ -550,6 +551,23 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
                 <p className="text-[11px] text-amber-600 font-medium mt-1.5">
                   This is a Send It job but has no return address.
                 </p>
+              )}
+
+              {/* Royal Mail sits inside the Send It block: it is the same
+                  address, read a second way. Saved jobs only — the order needs
+                  a job number to reference and a row to write back to. */}
+              {!isNew && returnAddress.trim() && (
+                <div className="mt-2.5">
+                  <ClickDropPanel
+                    job={job}
+                    address={returnAddress}
+                    customerName={form.customer_name}
+                    email={form.customer_email}
+                    phone={form.customer_phone}
+                    value={total}
+                    settings={settings}
+                  />
+                </div>
               )}
             </div>
           )}

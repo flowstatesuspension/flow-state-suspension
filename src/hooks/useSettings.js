@@ -13,6 +13,12 @@ const DEFAULTS = {
   stepCapacity: 20,
   turnaroundDays: 3,
   defaultUnitPrice: 120,
+  // Send It / Royal Mail Click & Drop. Per device, like the rest of these.
+  // Weights and formats match the two products set up in Click & Drop, and
+  // the SKUs tie an order back to them.
+  postalFork:  { weightGrams: 5000, packageFormat: 'largeParcel', sku: '1002', name: 'Fork' },
+  postalShock: { weightGrams: 1000, packageFormat: 'smallParcel', sku: '1001', name: 'Shock' },
+  postalServiceCode: '',
   brands: DEFAULT_BRANDS,
   models: {},
   // statusLabels: overrides for display labels only. Keys are the DB values.

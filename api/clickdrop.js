@@ -1,0 +1,212 @@
+/**
+ * Royal Mail Click & Drop, server side.
+ *
+ * The API key never leaves this function. It cannot go in the front end: every
+ * VITE_ variable is baked into the JavaScript the browser downloads, and
+ * anyone could read it and spend postage on the account. Click & Drop is also
+ * server-to-server — a browser call would be refused by CORS anyway.
+ *
+ * Set CLICKDROP_API_KEY in the Vercel project's environment variables.
+ *
+ * Docs: https://api.parcel.royalmail.com/  (OpenAPI: /doc/v1/click-and-drop-api-v1.yaml)
+ */
+
+const BASE = 'https://api.parcel.royalmail.com/api/v1'
+
+// The Click & Drop package format values are lower camel case; the OLP service
+// list reports the same formats capitalised. One map, both directions.
+const FORMATS = {
+  letter: 'Letter',
+  largeLetter: 'LargeLetter',
+  smallParcel: 'SmallParcel',
+  mediumParcel: 'MediumParcel',
+  largeParcel: 'LargeParcel',
+  parcel: 'Parcel',
+}
+
+function message(status, data) {
+  const detail = data?.message || data?.title ||
+    (Array.isArray(data) && data[0]?.message) ||
+    (Array.isArray(data?.errors) && data.errors[0]?.message)
+  if (status === 401) return 'Royal Mail rejected the API key. Check CLICKDROP_API_KEY in Vercel, and that the integration still exists in Click & Drop.'
+  if (status === 403) return 'Your Click & Drop account type does not allow that. Labels and returns are OBA only; order creation is not.'
+  if (status === 429) return 'Click & Drop is rate limiting (5 calls a second). Try again in a moment.'
+  if (status === 503) return 'Royal Mail says the service is unavailable right now.'
+  return detail || `Click & Drop returned ${status}.`
+}
+
+async function royalMail(path, { method = 'GET', body } = {}) {
+  // Authorization carries the bare key — no "Bearer". The help article's own
+  // curl example is `--header 'Authorization: aaaaaa-bbbb-...'`.
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      Authorization: process.env.CLICKDROP_API_KEY,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const text = await res.text()
+  let data = null
+  try { data = text ? JSON.parse(text) : null } catch { data = null }
+  if (!res.ok) {
+    const err = new Error(message(res.status, data))
+    err.status = res.status
+    throw err
+  }
+  return data
+}
+
+/**
+ * This endpoint spends money, so it is not open to the internet: the caller
+ * has to hold a live Work State session. Asking Supabase to identify the token
+ * avoids keeping a JWT secret here.
+ */
+async function signedIn(req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')
+  if (!token) return false
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
+  const anon = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
+  if (!url || !anon) return false
+  try {
+    const res = await fetch(`${url}/auth/v1/user`, {
+      headers: { Authorization: `Bearer ${token}`, apikey: anon },
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+const money = n => Math.max(0, Math.round((Number(n) || 0) * 100) / 100)
+const trim = (v, max) => String(v ?? '').trim().slice(0, max)
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' })
+  if (!process.env.CLICKDROP_API_KEY) {
+    return res.status(500).json({ error: 'CLICKDROP_API_KEY is not set on the server.' })
+  }
+  if (!(await signedIn(req))) {
+    return res.status(401).json({ error: 'Sign in again — Click & Drop needs a live session.' })
+  }
+
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
+
+  try {
+    // ── Services available to this account, with prices ─────────────────────
+    if (body.action === 'services') {
+      const q = new URLSearchParams({ country: 'GBR' })
+      if (body.weightInGrams) q.set('weight', String(Math.round(body.weightInGrams)))
+      if (body.postcode) q.set('postcode', String(body.postcode))
+      if (body.packageFormat && FORMATS[body.packageFormat]) q.set('packageFormat', FORMATS[body.packageFormat])
+      const data = await royalMail(`/services/olp?${q}`)
+      return res.status(200).json({
+        guidance: data?.guidanceText ?? null,
+        services: (data?.services ?? []).map(s => ({
+          serviceCode: s.serviceCode,
+          serviceName: s.serviceName,
+          brand: s.brand,
+          packageFormat: s.packageFormat,
+          cost: s.cost,
+          vatCost: s.vatCost,
+          maxWeightGrams: s.maxWeightGrams,
+        })),
+      })
+    }
+
+    // ── Push one job to Click & Drop ────────────────────────────────────────
+    if (body.action === 'create') {
+      const o = body.order || {}
+      if (!o.addressLine1 || !o.city) {
+        return res.status(400).json({ error: 'Address line 1 and town are both required by Royal Mail.' })
+      }
+      const weight = Math.round(Number(o.weightInGrams) || 0)
+      if (!(weight >= 1 && weight <= 30000)) {
+        return res.status(400).json({ error: 'Weight must be between 1g and 30kg.' })
+      }
+
+      // Correcting the town in the panel can leave the same word on line 2,
+      // which prints twice on the label. Harmless to Royal Mail, untidy to read.
+      const line2 = trim(o.addressLine2, 100)
+      const city = trim(o.city, 100)
+
+      const order = {
+        orderReference: trim(o.reference, 40),
+        orderDate: new Date().toISOString(),
+        recipient: {
+          address: {
+            fullName: trim(o.fullName, 210),
+            addressLine1: trim(o.addressLine1, 100),
+            addressLine2: line2.toLowerCase() === city.toLowerCase() ? '' : line2,
+            city,
+            county: trim(o.county, 100),
+            postcode: trim(o.postcode, 20),
+            countryCode: 'GBR',
+          },
+          emailAddress: trim(o.email, 254),
+          phoneNumber: trim(o.phone, 25),
+        },
+        packages: [{
+          weightInGrams: weight,
+          packageFormatIdentifier: FORMATS[o.packageFormat] ? o.packageFormat : 'smallParcel',
+          // SKUs of the products already set up in Click & Drop, so an order
+          // lands against them rather than creating something new each time.
+          ...(Array.isArray(o.contents) && o.contents.length
+            ? {
+                contents: o.contents.slice(0, 20).map(c => ({
+                  name: trim(c.name, 200),
+                  SKU: trim(c.SKU, 100),
+                  quantity: Math.max(1, Math.round(Number(c.quantity) || 1)),
+                  unitValue: money(c.unitValue),
+                  unitWeightInGrams: Math.max(0, Math.round(Number(c.unitWeightInGrams) || 0)),
+                })),
+              }
+            : {}),
+        }],
+        // The serviced unit is the customer's own property coming home: its
+        // value is what the service cost, which is what you insure.
+        subtotal: money(o.value),
+        shippingCostCharged: money(o.shippingCostCharged),
+        total: money(o.value) + money(o.shippingCostCharged),
+        currencyCode: 'GBP',
+        specialInstructions: trim(o.specialInstructions, 500),
+        postageDetails: {
+          ...(o.serviceCode ? { serviceCode: trim(o.serviceCode, 10) } : {}),
+          sendNotificationsTo: 'recipient',
+          receiveEmailNotification: Boolean(o.email),
+        },
+      }
+
+      const data = await royalMail('/orders', { method: 'POST', body: { items: [order] } })
+      const created = data?.createdOrders?.[0]
+      if (!created) {
+        const failed = data?.failedOrders?.[0]
+        const why = failed?.errors?.map(e => e.message).filter(Boolean).join('; ')
+        return res.status(400).json({ error: why || 'Click & Drop accepted the call but created no order.' })
+      }
+      return res.status(200).json({
+        orderIdentifier: created.orderIdentifier,
+        orderReference: created.orderReference ?? null,
+        trackingNumber: created.trackingNumber ?? null,
+        // Present only on OBA accounts; OLP buys the label in Click & Drop.
+        labelErrors: created.labelErrors ?? null,
+      })
+    }
+
+    // ── Mark an order despatched once it is in the post ─────────────────────
+    if (body.action === 'despatch') {
+      if (!body.orderIdentifier) return res.status(400).json({ error: 'No order identifier.' })
+      const data = await royalMail('/orders/status', {
+        method: 'PUT',
+        body: { items: [{ orderIdentifier: Number(body.orderIdentifier), status: 'despatched' }] },
+      })
+      return res.status(200).json({ ok: true, result: data ?? null })
+    }
+
+    return res.status(400).json({ error: `Unknown action: ${String(body.action).slice(0, 40)}` })
+  } catch (e) {
+    // e.message is ours, built in message() — it never contains the key.
+    return res.status(e.status && e.status < 500 ? e.status : 502).json({ error: e.message })
+  }
+}

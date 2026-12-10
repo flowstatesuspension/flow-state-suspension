@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { STATUS_ORDER } from '../constants'
 import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCSV } from '../lib/promoJobs'
+import { listServices, PACKAGE_FORMATS, PARCEL_DEFAULTS } from '../lib/clickDrop'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
 // whether the phone is running the build that was just deployed, or an older
@@ -346,6 +347,29 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
     setTimeout(() => setExporting(null), 1000)
   }
 
+  // ── Send It defaults: the parcel, and which Royal Mail service ────────────
+  const [cdServices, setCdServices] = useState(null)   // null = not asked
+  const [cdLoading, setCdLoading] = useState(false)
+  const [cdError, setCdError] = useState(null)
+
+  async function loadPostageServices() {
+    setCdLoading(true)
+    setCdError(null)
+    try {
+      const fork = { ...PARCEL_DEFAULTS.fork, ...(settings.postalFork || {}) }
+      const { services } = await listServices({
+        weightInGrams: fork.weightGrams || undefined,
+        packageFormat: fork.packageFormat || undefined,
+      })
+      setCdServices(services)
+    } catch (e) {
+      setCdError(e.message)
+      setCdServices([])
+    } finally {
+      setCdLoading(false)
+    }
+  }
+
   // ── Promo jobs: export, delete outright, put back ──────────────────────────
   const [promoJobs, setPromoJobs] = useState(null)   // null = loading
   const [promoReady, setPromoReady] = useState(true) // false = migration not run
@@ -497,6 +521,79 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
             adding a bench. The revenue forecast holds you to your current ceiling until that month,
             then to the new one. Leave the date blank if nothing is planned.
           </p>
+
+          <SubAccordion
+            title="Send It parcels"
+            subtitle={`Fork ${((settings.postalFork || PARCEL_DEFAULTS.fork).weightGrams / 1000).toFixed(1)}kg · Shock ${
+              ((settings.postalShock || PARCEL_DEFAULTS.shock).weightGrams / 1000).toFixed(1)}kg${
+              settings.postalServiceCode ? ` · ${settings.postalServiceCode}` : ''}`}
+          >
+            {/* Mirrors the two products in Click & Drop. A job with both goes
+                in one box: the fork's, with the weights added together. */}
+            {['fork', 'shock'].map(kind => {
+              const key = kind === 'fork' ? 'postalFork' : 'postalShock'
+              const cfg = { ...PARCEL_DEFAULTS[kind], ...(settings[key] || {}) }
+              const set = p => patch(key, { ...cfg, ...p })
+              return (
+                <div key={kind}>
+                  <p className="px-4 pt-3 pb-1 text-[10px] font-bold text-slate-400 uppercase tracking-widest capitalize">{kind}</p>
+                  <FieldRow label="Weight">
+                    <InlineInput type="number" suffix="g" value={cfg.weightGrams}
+                      onChange={v => set({ weightGrams: parseInt(v) || 0 })} placeholder="5000" />
+                  </FieldRow>
+                  <FieldRow label="Package Format">
+                    <select value={cfg.packageFormat}
+                      onChange={e => set({ packageFormat: e.target.value })}
+                      className="text-sm text-right bg-transparent outline-none text-slate-800 w-full">
+                      {PACKAGE_FORMATS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                    </select>
+                  </FieldRow>
+                  <FieldRow label="Click & Drop SKU">
+                    <InlineInput value={cfg.sku} onChange={v => set({ sku: v })} placeholder="1002" />
+                  </FieldRow>
+                </div>
+              )
+            })}
+
+            <div className="px-4 py-3 border-t border-slate-50">
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-slate-600">Postage Service</p>
+                <button type="button" onClick={loadPostageServices} disabled={cdLoading}
+                  className="text-xs font-semibold text-sky-600 active:text-sky-800 disabled:opacity-50">
+                  {cdLoading ? 'Asking Royal Mail…' : cdServices === null ? 'Show services' : 'Refresh'}
+                </button>
+              </div>
+              {cdError ? (
+                <p className="text-xs text-red-500 mt-1.5">{cdError}</p>
+              ) : cdServices === null ? (
+                <p className="text-xs text-slate-400 mt-1.5">
+                  {settings.postalServiceCode
+                    ? `Default: ${settings.postalServiceCode}`
+                    : 'No default — Click & Drop picks for you unless you choose one.'}
+                </p>
+              ) : cdServices.length === 0 ? (
+                <p className="text-xs text-slate-400 mt-1.5">Nothing came back for that weight and format.</p>
+              ) : (
+                <select
+                  value={settings.postalServiceCode || ''}
+                  onChange={e => patch('postalServiceCode', e.target.value)}
+                  className="w-full mt-2 text-sm bg-white border border-slate-200 rounded-lg px-2 py-1.5 outline-none"
+                >
+                  <option value="">No default</option>
+                  {cdServices.map(sv => (
+                    <option key={sv.serviceCode} value={sv.serviceCode}>
+                      {sv.serviceName} — £{Number(sv.cost ?? 0).toFixed(2)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
+                Prices come from your own Click &amp; Drop account and move with weight, so this is a
+                starting point — each job lets you change it before sending. Priced here at the fork
+                weight, which is the heavier of the two.
+              </p>
+            </div>
+          </SubAccordion>
         </Accordion>
 
         <Accordion title="Statuses" icon={iconStatus}>
