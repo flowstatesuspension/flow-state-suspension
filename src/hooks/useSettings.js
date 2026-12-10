@@ -19,6 +19,10 @@ const DEFAULTS = {
   postalFork:  { weightGrams: 5000, packageFormat: 'largeParcel', sku: '1002', name: 'Fork' },
   postalShock: { weightGrams: 1000, packageFormat: 'smallParcel', sku: '1001', name: 'Shock' },
   postalServiceCode: '',
+  // Spec cards: how torque figures are shown, and whether brands you don't
+  // service are offered alongside the ones you do.
+  torqueUnits: 'both',       // 'both' | 'nm' | 'inlb'
+  specsAllBrands: false,
   brands: DEFAULT_BRANDS,
   models: {},
   // statusLabels: overrides for display labels only. Keys are the DB values.

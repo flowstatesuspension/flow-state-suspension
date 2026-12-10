@@ -1,0 +1,258 @@
+import { useState, useEffect, useMemo } from 'react'
+import { loadSpecs, matchCards, searchCards, cardsForCode, flagsFor, brandKey } from '../lib/specs'
+
+const LOCTITE = { blue: 'bg-blue-50 text-blue-700 border-blue-200', red: 'bg-red-50 text-red-700 border-red-200',
+                  green: 'bg-green-50 text-green-700 border-green-200', purple: 'bg-purple-50 text-purple-700 border-purple-200' }
+
+function Torque({ row, units }) {
+  const nm = row.nm && <span className="font-bold text-slate-900 tabular-nums">{row.nm}<span className="font-medium text-slate-400"> N·m</span></span>
+  const il = row.inlb && <span className="text-slate-500 tabular-nums">{row.inlb}{/ft-lb|in-lb/.test(row.inlb) ? '' : ' in-lb'}</span>
+  if (units === 'nm') return nm || <span className="text-slate-500">{row.text}</span>
+  if (units === 'inlb') return il || <span className="text-slate-500">{row.text}</span>
+  return (
+    <span className="flex flex-col items-end leading-tight">
+      {nm}{il}
+      {!row.nm && !row.inlb && row.text && <span className="text-slate-500">{row.text}</span>}
+    </span>
+  )
+}
+
+function CardView({ card, brands, units, onBack }) {
+  const brand = brands?.[card.brand]
+  const docs = card.docs || {}
+  const links = [
+    ...(docs.sp || []).map(d => ({ label: d.title || `SP ${d.n}`, url: d.url, group: 'Service procedures' })),
+    ...(docs.manuals || []).map(d => ({ label: d.title || d.label || 'Manual', url: d.url || d[1], group: 'Manuals' })),
+  ].filter(l => l.url)
+
+  return (
+    <div className="flex-1 overflow-y-auto scrollbar-none">
+      <div className="px-4 py-3 bg-slate-900 text-white sticky top-0 z-10">
+        <button onClick={onBack} className="text-[11px] font-semibold text-sky-300 active:text-sky-200">‹ Back</button>
+        <p className="text-[10px] uppercase tracking-widest text-slate-400 mt-1.5">
+          {brand?.name || card.brand} · {card.cat} · {card.family}
+        </p>
+        <h3 className="text-lg font-bold leading-tight">{card.name}</h3>
+        {card.years && <span className="inline-block mt-1 text-[10px] font-bold bg-slate-700 text-slate-200 rounded-full px-2 py-0.5">{card.years}</span>}
+        {card.summary && <p className="text-[11px] text-slate-300 mt-1.5 leading-snug">{card.summary}</p>}
+      </div>
+
+      <div className="p-3 space-y-3">
+        {(card.components || []).map((comp, i) => (
+          <div key={i} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-3 py-2 bg-slate-50 border-b border-slate-100 flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">{comp.name}</span>
+              {(comp.oils || []).map((o, n) => (
+                <span key={n} className="text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded px-1.5 py-0.5">
+                  {o.name}{o.use ? ` · ${o.use}` : ''}
+                </span>
+              ))}
+            </div>
+            {(comp.rows || []).map((row, n) => (
+              <div key={n} className="flex items-start gap-3 px-3 py-2 border-b border-slate-50 last:border-0">
+                <div className="flex-1 min-w-0">
+                  <p className="text-[13px] text-slate-800 leading-tight">{row.part}</p>
+                  <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                    {row.tool && <span className="text-[10px] text-slate-400">{row.tool}</span>}
+                    {row.threadlocker && (
+                      <span className={`text-[10px] font-semibold border rounded px-1 py-px ${LOCTITE[row.threadlocker.colour] || 'bg-slate-50 text-slate-600 border-slate-200'}`}>
+                        {row.threadlocker.name}
+                      </span>
+                    )}
+                    {row.note && <span className="text-[10px] text-slate-400">{row.note}</span>}
+                  </div>
+                </div>
+                <div className="text-right text-[12px] shrink-0"><Torque row={row} units={units} /></div>
+              </div>
+            ))}
+          </div>
+        ))}
+
+        {card.ifp && (
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <p className="px-3 py-2 bg-slate-50 border-b border-slate-100 text-[11px] font-bold text-slate-700 uppercase tracking-wide">IFP</p>
+            {[...(card.ifp.pressure || []), ...(card.ifp.depth || [])].map((row, i) => (
+              <div key={i} className="flex items-start gap-3 px-3 py-2 border-b border-slate-50 last:border-0">
+                <span className="flex-1 text-[13px] text-slate-800">{row[0] || 'Pressure'}</span>
+                <span className="text-right text-[12px]">
+                  <span className="font-bold text-slate-900 tabular-nums">{row[1]}</span>
+                  {row[2] && <span className="block text-[10px] text-slate-400">{row[2]}</span>}
+                </span>
+              </div>
+            ))}
+            {card.ifp.note && <p className="px-3 py-2 text-[11px] text-slate-500">{card.ifp.note}</p>}
+          </div>
+        )}
+
+        {card.extra?.map((table, i) => (
+          <div key={i} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <p className="px-3 py-2 bg-slate-50 border-b border-slate-100 text-[11px] font-bold text-slate-700 uppercase tracking-wide">{table.title}</p>
+            {(table.rows || []).map((row, n) => (
+              <div key={n} className="flex items-start gap-3 px-3 py-1.5 border-b border-slate-50 last:border-0">
+                <span className="flex-1 text-[12px] text-slate-700">{row[0]}</span>
+                {row.slice(1).map((cell, k) => (
+                  <span key={k} className="text-[12px] text-slate-900 font-medium tabular-nums text-right">{cell}</span>
+                ))}
+              </div>
+            ))}
+          </div>
+        ))}
+
+        {card.notes?.length > 0 && (
+          <div className="bg-sky-50 border border-sky-100 rounded-xl p-3 space-y-1.5">
+            {card.notes.map((n, i) => <p key={i} className="text-[11px] text-sky-900 leading-relaxed">{n}</p>)}
+          </div>
+        )}
+
+        {links.length > 0 && (
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <p className="px-3 py-2 bg-slate-50 border-b border-slate-100 text-[11px] font-bold text-slate-700 uppercase tracking-wide">
+              {brand?.printer || brand?.name} documents
+            </p>
+            {links.slice(0, 12).map((l, i) => (
+              <a key={i} href={l.url} target="_blank" rel="noopener noreferrer"
+                className="flex items-center gap-2 px-3 py-2 border-b border-slate-50 last:border-0 active:bg-slate-50">
+                <span className="flex-1 text-[12px] text-sky-700 leading-snug">{l.label}</span>
+                <span className="text-[10px] text-slate-300">↗</span>
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The spec cards for one unit on a job.
+ *
+ * Opened from the unit itself, so the brand and model are already known and
+ * nothing has to be searched for in the usual case. A fork is several cards —
+ * damper, air spring, chassis — so this lists rather than picks, and a
+ * RockShox model code in the serial box names the card outright.
+ */
+export default function SpecSheet({ unit, settings, onClose }) {
+  const [specs, setSpecs] = useState(null)
+  const [error, setError] = useState(null)
+  const [open, setOpen] = useState(null)
+  const [query, setQuery] = useState('')
+  const [allBrands, setAllBrands] = useState(false)
+
+  const units = settings?.torqueUnits || 'both'
+
+  useEffect(() => {
+    let cancelled = false
+    loadSpecs().then(d => { if (!cancelled) setSpecs(d) }).catch(e => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [])
+
+  const brand = unit?.brand
+  const model = unit?.model
+
+  const byCode = useMemo(() => (specs ? cardsForCode(specs, brand, unit?.serial_number) : []), [specs, brand, unit?.serial_number])
+  const matched = useMemo(
+    () => (specs ? matchCards(specs, { brand, model, allBrands: allBrands || settings?.specsAllBrands }) : []),
+    [specs, brand, model, allBrands, settings?.specsAllBrands])
+  const found = useMemo(() => (specs && query.trim() ? searchCards(specs, query, { brand: allBrands ? null : brandKey(brand) }) : null), [specs, query, brand, allBrands])
+  const flags = useMemo(() => (specs ? flagsFor(specs, brand, null) : []), [specs, brand])
+
+  const list = found ?? matched
+  const codeIds = new Set(byCode.map(x => x.card.id))
+
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col justify-end md:justify-center md:items-center bg-black/50"
+      onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="bg-slate-50 rounded-t-2xl md:rounded-2xl flex flex-col max-h-[92vh] md:max-h-[88vh] w-full md:w-[520px] overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 bg-slate-900 shrink-0 safe-top md:pt-3">
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-widest text-slate-400">Specs</p>
+            <p className="text-white font-bold text-sm truncate">{[brand, model].filter(Boolean).join(' ') || 'Unit'}</p>
+          </div>
+          <button onClick={onClose} className="text-sky-300 font-medium text-sm shrink-0">Done</button>
+        </div>
+
+        {open ? (
+          <CardView card={open} brands={specs?.brands} units={units} onBack={() => setOpen(null)} />
+        ) : (
+          <div className="flex-1 overflow-y-auto scrollbar-none p-3 space-y-2">
+            {error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
+            {!specs && !error && <p className="text-xs text-slate-400 py-4 text-center">Loading the cards…</p>}
+
+            {specs && (
+              <>
+                <input
+                  value={query}
+                  onChange={e => setQuery(e.target.value)}
+                  placeholder="Search all cards…"
+                  className="input w-full text-[13px]"
+                />
+
+                {byCode.length > 0 && !query && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-0.5">
+                      From the code on the unit
+                    </p>
+                    {byCode.map(({ card, code }) => (
+                      <button key={card.id} onClick={() => setOpen(card)}
+                        className="w-full text-left bg-white rounded-xl border border-sky-200 px-3 py-2.5 active:bg-sky-50">
+                        <p className="text-[13px] font-semibold text-slate-900">{card.name}</p>
+                        <p className="text-[11px] text-slate-400">{code} · {card.years || card.family}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {flags.length > 0 && !query && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 space-y-1">
+                    {flags.slice(0, 2).map((f, i) => (
+                      <div key={i}>
+                        <p className="text-[11px] font-semibold text-amber-900">{f.title}</p>
+                        <p className="text-[10px] text-amber-800 leading-snug">{f.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {list.length === 0 ? (
+                  <div className="text-center py-6">
+                    <p className="text-sm text-slate-500">
+                      {query ? `Nothing matches “${query.trim()}”` : `No cards for ${[brand, model].filter(Boolean).join(' ')}`}
+                    </p>
+                    {!allBrands && (
+                      <button onClick={() => setAllBrands(true)} className="text-[11px] font-semibold text-sky-600 mt-1.5">
+                        Look in every brand
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  /* Best match first, not grouped: a fork wants its damper and
+                     its air spring at the top, and sorting into families buried
+                     them under headings that then repeated down the page. */
+                  <div className="space-y-1.5">
+                    {list.filter(c => !codeIds.has(c.id) || query).map(card => (
+                      <button key={card.id} onClick={() => setOpen(card)}
+                        className="w-full text-left bg-white rounded-xl border border-slate-200 px-3 py-2.5 active:bg-slate-100">
+                        <div className="flex items-baseline gap-2">
+                          <p className="flex-1 text-[13px] font-semibold text-slate-900 leading-tight">{card.name}</p>
+                          {card.years && <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">{card.years}</span>}
+                        </div>
+                        <p className="text-[10px] text-slate-400 mt-0.5">
+                          {specs.brands?.[card.brand]?.name || card.brand} · {card.family}
+                        </p>
+                        {card.meta && <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{card.meta}</p>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <p className="text-[10px] text-slate-400 text-center pt-2">
+                  {specs.cards.length} cards · {specs.source?.app} · read {specs.source?.read}
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

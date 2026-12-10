@@ -45,6 +45,14 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
+            // Half a megabyte of torque figures, wanted on a bench with no
+            // signal. Fetched once, then served from the cache and refreshed
+            // in the background when there is a network.
+            urlPattern: /\/specs\.json$/,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'spec-cards', expiration: { maxEntries: 2 } },
+          },
+          {
             urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
             handler: 'NetworkFirst',
             options: {

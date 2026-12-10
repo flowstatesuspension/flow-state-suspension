@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { STATUS_ORDER } from '../constants'
 import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCSV } from '../lib/promoJobs'
 import { listServices, PACKAGE_FORMATS, PARCEL_DEFAULTS } from '../lib/clickDrop'
+import { loadSpecs, clearSpecsCache } from '../lib/specs'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
 // whether the phone is running the build that was just deployed, or an older
@@ -347,6 +348,26 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
     setTimeout(() => setExporting(null), 1000)
   }
 
+  // ── Spec cards ────────────────────────────────────────────────────────────
+  const [specs, setSpecs] = useState(null)
+  const [specsError, setSpecsError] = useState(null)
+  const [specsBusy, setSpecsBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    loadSpecs()
+      .then(d => { if (!cancelled) setSpecs(d) })
+      .catch(e => { if (!cancelled) setSpecsError(e.message) })
+    return () => { cancelled = true }
+  }, [])
+
+  async function reloadSpecs() {
+    setSpecsBusy(true)
+    setSpecsError(null)
+    clearSpecsCache()
+    try { setSpecs(await loadSpecs()) } catch (e) { setSpecsError(e.message) } finally { setSpecsBusy(false) }
+  }
+
   // ── Send It defaults: the parcel, and which Royal Mail service ────────────
   const [cdServices, setCdServices] = useState(null)   // null = not asked
   const [cdLoading, setCdLoading] = useState(false)
@@ -521,6 +542,72 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
             adding a bench. The revenue forecast holds you to your current ceiling until that month,
             then to the new one. Leave the date blank if nothing is planned.
           </p>
+
+          <SubAccordion
+            title="Spec cards"
+            subtitle={specsError
+              ? 'Not loaded'
+              : specs
+                ? `${specs.cards.length} cards · ${Object.keys(specs.brands || {}).length} brands`
+                : 'Loading…'}
+          >
+            <FieldRow label="Torque Units">
+              <select
+                value={settings.torqueUnits || 'both'}
+                onChange={e => patch('torqueUnits', e.target.value)}
+                className="text-sm text-right bg-transparent outline-none text-slate-800 w-full"
+              >
+                <option value="both">N·m and in-lb</option>
+                <option value="nm">N·m only</option>
+                <option value="inlb">in-lb only</option>
+              </select>
+            </FieldRow>
+            <button
+              onClick={() => patch('specsAllBrands', !settings.specsAllBrands)}
+              className="w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 active:bg-slate-50"
+            >
+              <div className="flex-1">
+                <p className="text-sm text-slate-600">Search Every Brand</p>
+                <p className="text-xs text-slate-400">
+                  {settings.specsAllBrands
+                    ? 'All six brands offered on every unit'
+                    : 'Only cards for the unit’s own brand'}
+                </p>
+              </div>
+              <span className={`relative w-9 h-5 rounded-full shrink-0 transition-colors ${settings.specsAllBrands ? 'bg-sky-500' : 'bg-slate-200'}`}>
+                <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all ${settings.specsAllBrands ? 'left-[18px]' : 'left-0.5'}`} />
+              </span>
+            </button>
+
+            <div className="px-4 py-3 border-t border-slate-50">
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-slate-600">Card Data</p>
+                <button type="button" onClick={reloadSpecs} disabled={specsBusy}
+                  className="text-xs font-semibold text-sky-600 active:text-sky-800 disabled:opacity-50">
+                  {specsBusy ? 'Reloading…' : 'Reload'}
+                </button>
+              </div>
+              {specsError ? (
+                <p className="text-xs text-red-500 mt-1.5">{specsError}</p>
+              ) : specs ? (
+                <>
+                  <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                    {specs.cards.length} cards, {Object.values(specs.brands || {}).map(b => b.name).join(' · ')}.
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                    From {specs.source?.app}{specs.source?.by ? ` by ${specs.source.by}` : ''}, {specs.source?.permission?.toLowerCase()}.
+                    Built {specs.source?.built}, manuals read {specs.source?.read}. Imported {specs.source?.imported}.
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                    Figures come from the makers' own service documents and change with model year —
+                    check the card's links before trusting a number on an unfamiliar unit.
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs text-slate-400 mt-1.5">Loading…</p>
+              )}
+            </div>
+          </SubAccordion>
 
           <SubAccordion
             title="Send It parcels"
