@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
-import { STATUS_ORDER } from '../constants'
+import { STATUS_ORDER, PUBLIC_BRAND_EXCLUDE } from '../constants'
 import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCSV } from '../lib/promoJobs'
 import { listServices, PACKAGE_FORMATS, PARCEL_DEFAULTS } from '../lib/clickDrop'
 import { loadSpecs, clearSpecsCache, uploadSpecs, revertSpecs } from '../lib/specs'
+import { publishBrands } from '../lib/brands'
 import { sourceHosts } from '../lib/specsImport'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
@@ -142,32 +143,84 @@ function InlineInput({ value, onChange, type = 'text', prefix, suffix, placehold
 }
 
 // ── Brand editor ──────────────────────────────────────────────────────────────
-function BrandEditor({ brands, onChange }) {
+function BrandEditor({ brands, bookingBrands, onChange }) {
   const [newBrand, setNewBrand] = useState('')
   const [saving, setSaving] = useState(null)
+  const [error, setError] = useState(null)
+  const [published, setPublished] = useState(false)
+
+  /**
+   * Both lists go to the table the booking form reads. The workshop's own copy
+   * stays in this browser; the customers' copy cannot, so every change here is
+   * published rather than only saved.
+   */
+  async function apply(nextBrands, nextBooking) {
+    onChange(nextBrands, nextBooking)
+    setError(null)
+    try {
+      await publishBrands(nextBrands, nextBooking)
+      setPublished(true)
+      setTimeout(() => setPublished(false), 1800)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
 
   async function renameBrand(oldVal, newVal) {
     setSaving(oldVal)
     await supabase.from('units').update({ brand: newVal }).eq('brand', oldVal)
-    onChange(brands.map(b => b === oldVal ? newVal : b))
+    await apply(
+      brands.map(b => (b === oldVal ? newVal : b)),
+      bookingBrands.map(b => (b === oldVal ? newVal : b)),
+    )
     setSaving(null)
+  }
+
+  function move(i, by) {
+    const to = i + by
+    if (to < 0 || to >= brands.length) return
+    const next = [...brands]
+    const held = next[i]
+    next[i] = next[to]
+    next[to] = held
+    apply(next, bookingBrands)
+  }
+
+  function toggle(b) {
+    apply(brands, bookingBrands.includes(b) ? bookingBrands.filter(x => x !== b) : [...bookingBrands, b])
   }
 
   function add() {
     const b = newBrand.trim()
     if (!b || brands.includes(b)) return
-    onChange([...brands, b])
+    apply([...brands, b], [...bookingBrands, b])
     setNewBrand('')
   }
 
   return (
     <div>
-      {brands.map(b => (
-        <EditableRow key={b} value={b} saving={saving === b}
-          onSave={v => renameBrand(b, v)}
-          onRemove={() => onChange(brands.filter(x => x !== b))}
+      <p className="px-4 pt-3 pb-2 text-[11px] leading-relaxed text-slate-400">
+        This order is the order everywhere — here and on the booking form. Tick a
+        brand to offer it to customers; untick one you service but would rather
+        not have booked online.
+      </p>
+
+      {brands.map((b, i) => (
+        <BrandRow
+          key={b}
+          brand={b}
+          onBooking={bookingBrands.includes(b)}
+          saving={saving === b}
+          first={i === 0}
+          last={i === brands.length - 1}
+          onUp={() => move(i, -1)}
+          onDown={() => move(i, 1)}
+          onToggle={() => toggle(b)}
+          onRename={v => renameBrand(b, v)}
+          onRemove={() => apply(brands.filter(x => x !== b), bookingBrands.filter(x => x !== b))}
         />
       ))}
+
       <div className="flex gap-2 px-4 py-3">
         <input value={newBrand} onChange={e => setNewBrand(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && add()}
@@ -175,11 +228,80 @@ function BrandEditor({ brands, onChange }) {
           className="flex-1 border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm" />
         <button onClick={add} className="px-3 py-1.5 rounded-lg bg-sky-500 text-white text-sm font-semibold">Add</button>
       </div>
+
+      {error && <p className="px-4 pb-3 text-xs text-red-500">{error}</p>}
+      {published && !error && <p className="px-4 pb-3 text-xs text-green-600">Booking form updated</p>}
     </div>
   )
 }
 
-// ── Model editor ──────────────────────────────────────────────────────────────
+function BrandRow({ brand, onBooking, saving, first, last, onUp, onDown, onToggle, onRename, onRemove }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(brand)
+
+  async function commit() {
+    if (!draft.trim() || draft.trim() === brand) { setEditing(false); return }
+    await onRename(draft.trim())
+    setEditing(false)
+  }
+
+  if (editing) {
+    return (
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-50 bg-sky-50">
+        <input autoFocus value={draft} onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false) }}
+          className="flex-1 border border-sky-300 rounded-lg px-2.5 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-sky-400" />
+        <button onClick={commit} disabled={saving}
+          className="text-sky-600 text-xs font-semibold px-2 py-1 rounded-lg bg-sky-100 disabled:opacity-40">
+          {saving ? '…' : 'Save'}
+        </button>
+        <button onClick={() => { setDraft(brand); setEditing(false) }} className="text-slate-400 text-xs font-medium">Cancel</button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-2 px-4 py-2 border-b border-slate-50 last:border-0">
+      <div className="flex flex-col shrink-0 -my-1">
+        <button onClick={onUp} disabled={first} aria-label={`Move ${brand} up`}
+          className="text-slate-300 active:text-sky-500 disabled:opacity-25 leading-none p-0.5">
+          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="m5 15 7-7 7 7" />
+          </svg>
+        </button>
+        <button onClick={onDown} disabled={last} aria-label={`Move ${brand} down`}
+          className="text-slate-300 active:text-sky-500 disabled:opacity-25 leading-none p-0.5">
+          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="m19 9-7 7-7-7" />
+          </svg>
+        </button>
+      </div>
+
+      <span className="flex-1 text-sm text-slate-700 truncate">{brand}</span>
+
+      <button onClick={onToggle} aria-pressed={onBooking}
+        title={onBooking ? 'Offered on the booking form' : 'Not offered to customers'}
+        className={`flex items-center gap-1.5 shrink-0 rounded-full border px-2 py-1 text-[10px] font-bold uppercase tracking-wide ${
+          onBooking ? 'border-sky-200 bg-sky-50 text-sky-700' : 'border-slate-200 bg-white text-slate-400'
+        }`}>
+        <span className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center ${
+          onBooking ? 'bg-sky-500 border-sky-500' : 'border-slate-300'
+        }`}>
+          {onBooking && (
+            <svg viewBox="0 0 24 24" className="w-2.5 h-2.5 text-white" fill="none" stroke="currentColor" strokeWidth={3.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          )}
+        </span>
+        Booking
+      </button>
+
+      <button onClick={() => { setDraft(brand); setEditing(true) }} className="text-sky-500 text-xs font-medium shrink-0">Edit</button>
+      <button onClick={onRemove} className="text-red-400 text-xs font-medium shrink-0">Remove</button>
+    </div>
+  )
+}
+
 function ModelEditor({ brands, models, settingsModels, onChange }) {
   const [activeBrand, setActiveBrand] = useState(brands[0] || '')
   const [newModel, setNewModel] = useState('')
@@ -785,7 +907,11 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
         </Accordion>
 
         <Accordion title="Brands" icon={iconTag}>
-          <BrandEditor brands={settings.brands} onChange={v => patch('brands', v)} />
+          <BrandEditor
+            brands={settings.brands}
+            bookingBrands={settings.bookingBrands ?? settings.brands.filter(b => !PUBLIC_BRAND_EXCLUDE.includes(b))}
+            onChange={(brands, bookingBrands) => updateSettings({ brands, bookingBrands })}
+          />
         </Accordion>
 
         <Accordion title="Models" icon={iconList}>

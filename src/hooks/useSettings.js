@@ -24,6 +24,9 @@ const DEFAULTS = {
   torqueUnits: 'both',       // 'both' | 'nm' | 'inlb'
   specsAllBrands: false,
   brands: DEFAULT_BRANDS,
+  // Which of those customers are offered on the booking form. Postage is work
+  // you add yourself, never something a rider sends in.
+  bookingBrands: DEFAULT_BRANDS.filter(b => b !== 'Postage'),
   models: {},
   // statusLabels: overrides for display labels only. Keys are the DB values.
   statusLabels: {

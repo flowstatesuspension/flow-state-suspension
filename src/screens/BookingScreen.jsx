@@ -5,7 +5,8 @@ import MonthGrid from '../components/MonthGrid'
 import PublicHeader from '../components/PublicHeader'
 import { trackOnce } from '../lib/analytics'
 import { BOOKING_HORIZON_DAYS } from '../lib/booking'
-import { DEFAULT_BRANDS, PUBLIC_BRAND_EXCLUDE, WORKSHOP_ADDRESS, WORKSHOP_DIRECTIONS } from '../constants'
+import { WORKSHOP_ADDRESS, WORKSHOP_DIRECTIONS } from '../constants'
+import { fetchPublicBrands } from '../lib/brands'
 
 // Public booking form. Served at /book with no login.
 //
@@ -82,6 +83,7 @@ export default function BookingScreen() {
   const horizonStr = format(addDays(new Date(), BOOKING_HORIZON_DAYS), 'yyyy-MM-dd')
 
   const [catalogue, setCatalogue] = useState([])
+  const [brands, setBrands] = useState([])
   const [turnaround, setTurnaround] = useState(null)
 
   useEffect(() => {
@@ -104,20 +106,17 @@ export default function BookingScreen() {
     }
     async function loadCatalogue() {
       const { data } = await supabase.from('public_unit_catalogue').select('brand, model')
-      setCatalogue(data || [])
+      const rows = data || []
+      setCatalogue(rows)
+      // The workshop's own list, in the workshop's own order. Its settings
+      // live in a browser this page cannot see, so the list is read from the
+      // table Settings publishes to.
+      setBrands(await fetchPublicBrands(rows.map(c => c.brand)))
     }
     loadClosures()
     loadCatalogue()
   }, [todayStr])
 
-  // Brands actually seen in the workshop, plus the standing list, minus
-  // anything customers should never pick
-  const brands = [...new Set([
-    ...catalogue.map(c => c.brand),
-    ...DEFAULT_BRANDS,
-  ])]
-    .filter(b => b && !PUBLIC_BRAND_EXCLUDE.includes(b))
-    .sort((a, b) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b)))
 
   const modelsFor = brand => [...new Set(
     catalogue.filter(c => c.brand === brand && c.model).map(c => c.model)
