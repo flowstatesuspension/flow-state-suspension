@@ -30,6 +30,9 @@ async function call(payload) {
 export const listServices = opts => call({ action: 'services', ...opts })
 export const createOrder = order => call({ action: 'create', order })
 export const markDespatched = orderIdentifier => call({ action: 'despatch', orderIdentifier })
+export const fetchOrderStatus = orderIdentifier => call({ action: 'status', orderIdentifier })
+
+export const trackingUrl = n => `https://www.royalmail.com/track-your-item#/tracking-results/${encodeURIComponent(n)}`
 
 export const PACKAGE_FORMATS = [
   ['letter', 'Letter'],
@@ -173,6 +176,15 @@ export async function recordOrderOnJob(jobId, result) {
       clickdrop_sent_at: new Date().toISOString(),
       tracking_number: result.trackingNumber || null,
     })
+    .eq('id', jobId)
+  if (error) throw error
+}
+
+/** The tracking number arrives later than the order, so it lands on its own. */
+export async function recordTrackingOnJob(jobId, trackingNumber) {
+  const { error } = await supabase
+    .from('jobs')
+    .update({ tracking_number: trackingNumber })
     .eq('id', jobId)
   if (error) throw error
 }

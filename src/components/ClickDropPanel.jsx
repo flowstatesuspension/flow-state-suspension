@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { format, parseISO } from 'date-fns'
-import { listServices, createOrder, markDespatched, recordOrderOnJob, parseUKAddress,
+import { listServices, createOrder, markDespatched, fetchOrderStatus, recordOrderOnJob,
+         recordTrackingOnJob, trackingUrl, parseUKAddress,
          classifyUnit, isPostageLine, parcelFor, describeParcel, PARCEL_KINDS, PACKAGE_FORMATS } from '../lib/clickDrop'
 
 const CLICK_AND_DROP = 'https://business.parcel.royalmail.com/orders/'
@@ -56,6 +57,10 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
   const [sent, setSent] = useState(sentAlready)
   const [despatching, setDespatching] = useState(false)
   const [despatched, setDespatched] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState(false)
+  const [printedOn, setPrintedOn] = useState(null)
+  const [copied, setCopied] = useState(false)
 
   // Re-read the address when the box above changes, until it has been touched.
   const [touched, setTouched] = useState(false)
@@ -136,6 +141,44 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
     }
   }
 
+  /**
+   * Ask Click & Drop for the tracking number. It does not exist when the order
+   * is created on a pay as you go account — Royal Mail assigns it when the
+   * label is bought — so this is how it gets back here afterwards.
+   */
+  async function checkTracking() {
+    if (!sent?.orderIdentifier) return
+    setChecking(true)
+    setError(null)
+    try {
+      const info = await fetchOrderStatus(sent.orderIdentifier)
+      setPrintedOn(info.printedOn || info.shippedOn || null)
+      setChecked(true)
+      if (info.trackingNumber && info.trackingNumber !== sent.trackingNumber) {
+        setSent(prev => ({ ...prev, trackingNumber: info.trackingNumber }))
+        try { await recordTrackingOnJob(job.id, info.trackingNumber) } catch { /* shown, not saved */ }
+      }
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  // Look once when the job is opened and the number is still missing. Cheap,
+  // and it means the usual case — buy the label, come back later — just works.
+  useEffect(() => {
+    if (sent?.orderIdentifier && !sent.trackingNumber && !checked && !checking) checkTracking()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sent?.orderIdentifier])
+
+  function copyTracking() {
+    navigator.clipboard?.writeText(sent.trackingNumber).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1600)
+    }).catch(() => {})
+  }
+
   async function despatch() {
     setDespatching(true)
     setError(null)
@@ -164,17 +207,45 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
             Open ↗
           </a>
         </div>
-        {sent.trackingNumber && (
-          <p className="text-[11px] text-slate-500 mt-1">Tracking {sent.trackingNumber}</p>
+        {sent.trackingNumber ? (
+          <div className="flex items-center gap-2 mt-1">
+            <a href={trackingUrl(sent.trackingNumber)} target="_blank" rel="noopener noreferrer"
+              className="text-[11px] font-mono font-semibold text-violet-700 underline decoration-violet-200 truncate">
+              {sent.trackingNumber}
+            </a>
+            <button type="button" onClick={copyTracking}
+              className="text-[11px] font-semibold text-violet-600 active:text-violet-800 shrink-0">
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 mt-1">
+            <span className="text-[11px] text-slate-400">
+              {checking ? 'Looking for the tracking number…' : 'No tracking number yet'}
+            </span>
+            {!checking && (
+              <button type="button" onClick={checkTracking}
+                className="text-[11px] font-semibold text-violet-600 active:text-violet-800">
+                Check again
+              </button>
+            )}
+          </div>
+        )}
+        {printedOn && (
+          <p className="text-[10px] text-slate-400 mt-0.5">
+            Label bought {format(parseISO(printedOn), 'd MMM yyyy, HH:mm')}
+          </p>
         )}
         {job?.clickdrop_sent_at && (
           <p className="text-[10px] text-slate-400 mt-0.5">
             Sent {format(parseISO(job.clickdrop_sent_at), 'd MMM yyyy, HH:mm')}
           </p>
         )}
-        <p className="text-[11px] text-slate-400 mt-1.5">
-          Buy and print the label in Click &amp; Drop — a pay as you go account can't return it here.
-        </p>
+        {!sent.trackingNumber && (
+          <p className="text-[11px] text-slate-400 mt-1.5">
+            Buy and print the label in Click &amp; Drop — the tracking number appears here once you have.
+          </p>
+        )}
         {unrecorded && (
           <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5 leading-snug">
             The order was created, but it could not be saved against this job, so reopening will offer

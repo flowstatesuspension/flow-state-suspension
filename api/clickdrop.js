@@ -210,6 +210,23 @@ export default async function handler(req, res) {
       })
     }
 
+    // ── What Click & Drop knows about an order now ──────────────────────────
+    // On pay as you go the tracking number does not exist until the label is
+    // bought, so it is never in the create response — it has to be asked for.
+    if (body.action === 'status') {
+      if (!body.orderIdentifier) return res.status(400).json({ error: 'No order identifier.' })
+      const data = await royalMail(`/orders/${encodeURIComponent(Number(body.orderIdentifier))}`)
+      const info = Array.isArray(data) ? data[0] : data
+      if (!info) return res.status(404).json({ error: 'Click & Drop has no order with that number.' })
+      return res.status(200).json({
+        orderIdentifier: info.orderIdentifier,
+        trackingNumber: info.trackingNumber ?? null,
+        printedOn: info.printedOn ?? null,
+        shippedOn: info.shippedOn ?? null,
+        manifestedOn: info.manifestedOn ?? null,
+      })
+    }
+
     // ── Mark an order despatched once it is in the post ─────────────────────
     if (body.action === 'despatch') {
       if (!body.orderIdentifier) return res.status(400).json({ error: 'No order identifier.' })
