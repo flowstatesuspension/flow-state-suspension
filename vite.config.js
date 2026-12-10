@@ -35,6 +35,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // The recogniser is 10 MB and only some jobs need it. Precaching it
+        // would make every install pay for it; this way the first read fetches
+        // it and every read after that is offline.
+        globIgnores: ['**/ocr/**'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         // The public booking page must always come from the network. Serving it
         // from the precached shell means a customer who opens the link once can
         // keep getting an old form — wrong dates, wrong brands — with no way to
@@ -44,6 +49,11 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/book/, /^\/intervals/, /^\/api\//],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
+          {
+            urlPattern: /\/ocr\/.*/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'ocr-engine', expiration: { maxEntries: 8 } },
+          },
           {
             // Half a megabyte of torque figures, wanted on a bench with no
             // signal. Fetched once, then served from the cache and refreshed

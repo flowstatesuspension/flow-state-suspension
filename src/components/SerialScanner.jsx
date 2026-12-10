@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { reloadForUpdate } from '../lib/updates'
+import { readSerials, cropToGuide, releaseReader } from '../lib/readSerial'
 
 /**
  * Read a serial from the barcode on the unit, using the phone's camera.
@@ -23,6 +24,41 @@ export default function SerialScanner({ onFound, onClose }) {
   const [zoom, setZoom] = useState(null)      // null when the camera has no zoom
   const [patient, setPatient] = useState(false)
   const [stale, setStale] = useState(false)
+  const guideRef = useRef(null)
+  const [reading, setReading] = useState(false)
+  const [found, setFound] = useState(null)   // { candidates, raw } awaiting a choice
+  const [readError, setReadError] = useState(null)
+
+  /**
+   * Read the text inside the guide box.
+   *
+   * On demand rather than continuously: recognising a frame takes a second or
+   * two on a phone, and doing it over and over would heat the thing up and
+   * still only be right about the frame you happened to be steady on.
+   */
+  async function readText() {
+    const video = videoRef.current
+    const box = guideRef.current?.getBoundingClientRect()
+    if (!video || !box) return
+    setReading(true)
+    setReadError(null)
+    try {
+      const canvas = cropToGuide(video, box)
+      if (!canvas) throw new Error('The camera has not started yet.')
+      const result = await readSerials(canvas)
+      if (!result.candidates.length) {
+        setReadError('Nothing readable in the frame. Fill it with the serial and hold still.')
+      } else {
+        setFound(result)
+      }
+    } catch (e) {
+      setReadError(/dynamically imported|MIME type/i.test(String(e?.message))
+        ? 'The text reader belongs to a newer version of the app than this one.'
+        : e?.message || 'Could not read that.')
+    } finally {
+      setReading(false)
+    }
+  }
 
   // After a while with nothing read, say so: a sticker with no barcode looks
   // exactly like one the camera cannot focus on, and both leave you staring.
@@ -122,6 +158,7 @@ export default function SerialScanner({ onFound, onClose }) {
       controlsRef.current?.stop()
       // Ours to open, ours to close: the light stays on otherwise.
       trackRef.current?.stop()
+      releaseReader()
     }
   }, [onFound])
 
@@ -140,7 +177,8 @@ export default function SerialScanner({ onFound, onClose }) {
         {/* A window to hold the barcode in, rather than a free-for-all */}
         {!error && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="w-[78%] h-28 rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
+            <div ref={guideRef}
+              className="w-[78%] h-28 rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
           </div>
         )}
 
@@ -166,6 +204,36 @@ export default function SerialScanner({ onFound, onClose }) {
           </div>
         )}
       </div>
+
+      {found && (
+        <div className="absolute inset-0 z-10 bg-black/85 flex flex-col justify-end">
+          <div className="bg-slate-900 rounded-t-2xl p-4 safe-bottom">
+            <p className="text-white font-bold text-sm">Is this it?</p>
+            <p className="text-[11px] text-slate-400 mt-0.5 mb-3">
+              Read off the sticker — check it against the unit before saving.
+            </p>
+            <div className="space-y-2">
+              {found.candidates.map(text => (
+                <button key={text} type="button"
+                  onClick={() => { navigator.vibrate?.(30); onFound(text) }}
+                  className="w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2.5 text-left active:bg-white/20">
+                  <span className="font-mono text-[15px] text-white tracking-wide break-all">{text}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2 mt-3">
+              <button type="button" onClick={() => { setFound(null); setReadError(null) }}
+                className="flex-1 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white text-[13px] font-semibold">
+                Try again
+              </button>
+              <button type="button" onClick={onClose}
+                className="flex-1 py-2.5 rounded-xl bg-white text-slate-900 text-[13px] font-bold">
+                Type it instead
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="px-5 py-3 safe-bottom shrink-0 space-y-3">
         {/* Light and zoom, because a barcode on a black fork leg under a bench
@@ -200,24 +268,24 @@ export default function SerialScanner({ onFound, onClose }) {
           </div>
         )}
 
+        {!error && !stale && (
+          <button type="button" onClick={readText} disabled={reading || starting}
+            className="w-full py-3 rounded-xl bg-white text-slate-900 text-[14px] font-bold active:bg-slate-200 disabled:opacity-50">
+            {reading ? 'Reading…' : 'Read the serial'}
+          </button>
+        )}
+
+        {readError && <p className="text-[12px] text-amber-300 text-center leading-relaxed">{readError}</p>}
+
         <p className="text-[12px] text-slate-400 text-center leading-relaxed">
-          Hold the barcode on the fork leg or shock body inside the frame.
+          Fill the frame with the serial and tap Read. A barcode is picked up on its own.
         </p>
 
         {patient && !error && (
           <div className="rounded-xl bg-white/10 border border-white/20 p-3">
             <p className="text-[12px] text-slate-200 leading-relaxed">
-              Nothing read yet. Try closer, or turn the light on — and if that sticker
-              has no barcode, only printed digits, this cannot read it.
-            </p>
-            <button type="button" onClick={onClose}
-              className="mt-2 w-full py-2 rounded-lg bg-white text-slate-900 text-[12px] font-bold">
-              Type it instead
-            </button>
-            <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
-              This reads barcodes, not printed digits. iPhones can read text through
-              the Camera app — hold it over the sticker and tap the text when it
-              highlights, then paste it in here.
+              No barcode spotted. Most Fox and RockShox serials are printed text —
+              line it up and tap <b>Read the serial</b>.
             </p>
           </div>
         )}
