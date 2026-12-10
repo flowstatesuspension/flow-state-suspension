@@ -215,8 +215,9 @@ export default function SerialScanner({ onFound, onClose }) {
               Type it instead
             </button>
             <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
-              For printed digits: long-press the serial box and choose Scan Text — that is
-              Apple's own reader and it handles text.
+              This reads barcodes, not printed digits. iPhones can read text through
+              the Camera app — hold it over the sticker and tap the text when it
+              highlights, then paste it in here.
             </p>
           </div>
         )}
