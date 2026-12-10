@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { format, parseISO } from 'date-fns'
 import { listServices, createOrder, markDespatched, fetchOrderStatus, recordOrderOnJob,
-         recordTrackingOnJob, trackingUrl, parseUKAddress,
+         recordTrackingOnJob, clearOrderFromJob, trackingUrl, parseUKAddress,
          classifyUnit, isPostageLine, parcelFor, describeParcel, PARCEL_KINDS, PACKAGE_FORMATS } from '../lib/clickDrop'
 
 const CLICK_AND_DROP = 'https://business.parcel.royalmail.com/orders/'
@@ -61,6 +61,37 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
   const [checked, setChecked] = useState(false)
   const [printedOn, setPrintedOn] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
+
+  // Royal Mail says this when the order has been deleted at their end. The
+  // job still holds its number, and nothing will make a new one until that
+  // number is gone.
+  const orderGone = /does not exist|not found/i.test(error || '')
+
+  /**
+   * Drop the order from the job so a fresh one can be sent.
+   *
+   * Only safe when the order really is gone from Click & Drop — otherwise the
+   * next send buys a second lot of postage for the same parcel — so this asks
+   * first unless Royal Mail has already said it cannot find it.
+   */
+  async function clearOrder() {
+    setClearing(true)
+    try {
+      await clearOrderFromJob(job.id)
+      setSent(null)
+      setError(null)
+      setChecked(false)
+      setPrintedOn(null)
+      setDespatched(false)
+      setConfirmClear(false)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setClearing(false)
+    }
+  }
 
   // Re-read the address when the box above changes, until it has been touched.
   const [touched, setTouched] = useState(false)
@@ -254,10 +285,49 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
           </p>
         )}
         {error && <p className="text-[11px] text-red-600 mt-1.5">{error}</p>}
+
+        {orderGone && (
+          <div className="mt-1.5 rounded-lg bg-amber-50 border border-amber-200 px-2 py-1.5">
+            <p className="text-[11px] text-amber-800 leading-snug">
+              That order is no longer at Royal Mail. Clear it here and the job can be sent again.
+            </p>
+            <button type="button" onClick={clearOrder} disabled={clearing}
+              className="mt-1.5 w-full py-1.5 rounded-lg text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 active:bg-amber-200 disabled:opacity-50">
+              {clearing ? 'Clearing…' : 'Clear it and start again'}
+            </button>
+          </div>
+        )}
+
         <button type="button" onClick={despatch} disabled={despatching || despatched}
           className="mt-2 w-full py-1.5 rounded-lg text-[11px] font-bold text-violet-700 bg-violet-50 border border-violet-200 active:bg-violet-100 disabled:opacity-50">
           {despatched ? 'Marked despatched' : despatching ? 'Marking…' : 'Mark despatched'}
         </button>
+
+        {!orderGone && (
+          confirmClear ? (
+            <div className="mt-1.5 rounded-lg bg-amber-50 border border-amber-200 px-2 py-1.5">
+              <p className="text-[11px] text-amber-800 leading-snug">
+                Only do this if the order is gone from Click &amp; Drop. If it is still there,
+                sending again buys postage for this parcel twice.
+              </p>
+              <div className="flex gap-1.5 mt-1.5">
+                <button type="button" onClick={() => setConfirmClear(false)}
+                  className="flex-1 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 bg-white border border-slate-200">
+                  Keep it
+                </button>
+                <button type="button" onClick={clearOrder} disabled={clearing}
+                  className="flex-1 py-1.5 rounded-lg text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 active:bg-amber-200 disabled:opacity-50">
+                  {clearing ? 'Clearing…' : 'Clear it'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirmClear(true)}
+              className="mt-1 w-full py-1 text-[10px] font-semibold text-slate-400 active:text-slate-600">
+              Forget this order
+            </button>
+          )
+        )}
       </div>
     )
   }

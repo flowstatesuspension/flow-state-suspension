@@ -180,6 +180,21 @@ export async function recordOrderOnJob(jobId, result) {
   if (error) throw error
 }
 
+/**
+ * Forget the Click & Drop order, so a new one can be made.
+ *
+ * Needed when the order is deleted at Royal Mail's end: the job still holds
+ * a number that no longer resolves, and nothing else here will create a
+ * second one while a first is recorded.
+ */
+export async function clearOrderFromJob(jobId) {
+  const { error } = await supabase
+    .from('jobs')
+    .update({ clickdrop_order_id: null, clickdrop_sent_at: null, tracking_number: null })
+    .eq('id', jobId)
+  if (error) throw error
+}
+
 /** The tracking number arrives later than the order, so it lands on its own. */
 export async function recordTrackingOnJob(jobId, trackingNumber) {
   const { error } = await supabase
