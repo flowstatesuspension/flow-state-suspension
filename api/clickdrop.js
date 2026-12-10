@@ -182,9 +182,19 @@ export default async function handler(req, res) {
       const data = await royalMail('/orders', { method: 'POST', body: { items: [order] } })
       const created = data?.createdOrders?.[0]
       if (!created) {
-        const failed = data?.failedOrders?.[0]
-        const why = failed?.errors?.map(e => e.message).filter(Boolean).join('; ')
-        return res.status(400).json({ error: why || 'Click & Drop accepted the call but created no order.' })
+        // The reason is in errorMessage, not message, and the offending field
+        // is named alongside it. Getting this wrong turned every rejection
+        // into "accepted the call but created no order", which says nothing.
+        const reasons = (data?.failedOrders || []).flatMap(f => (f.errors || []).flatMap(e => [
+          e.errorMessage || e.message,
+          ...(e.fields || []).map(x => (x.fieldName ? `${x.fieldName}${x.value ? ` (${x.value})` : ''}` : null)),
+        ])).filter(Boolean)
+
+        return res.status(400).json({
+          error: reasons.length
+            ? `Royal Mail refused it: ${[...new Set(reasons)].join(' · ')}`
+            : `Click & Drop created no order and gave no reason. Raw reply: ${JSON.stringify(data).slice(0, 400)}`,
+        })
       }
       return res.status(200).json({
         orderIdentifier: created.orderIdentifier,
