@@ -3,7 +3,7 @@ import { format } from 'date-fns'
 import { supabase } from './lib/supabase'
 import { useData } from './hooks/useData'
 import { useSettings } from './hooks/useSettings'
-import { STATUS_CONFIG, STATUS_ORDER } from './constants'
+import { STATUS_CONFIG, STATUS_ORDER, PUBLIC_BRAND_EXCLUDE } from './constants'
 import { startEntry, stopEntry } from './lib/timeEntries'
 import BottomNav from './components/BottomNav'
 import JobsScreen from './screens/JobsScreen'
@@ -16,6 +16,7 @@ import BookingScreen from './screens/BookingScreen'
 import IntervalScreen from './screens/IntervalScreen'
 import LoginScreen from './screens/LoginScreen'
 import FloatingTimer from './components/FloatingTimer'
+import { publishBrands } from './lib/brands'
 
 function TodoAlertModal({ todos, onToggle, onClose }) {
   return (
@@ -109,6 +110,16 @@ function MainApp() {
               { onConflict: 'key' })
       .then(({ error }) => { if (error) console.warn('[public_settings]', error.message) })
   }, [settings?.turnaroundDays])
+
+  // The brands customers may pick, in the order Settings puts them. Mirrored
+  // on load as well as on edit, so a list that has never been touched since
+  // this arrived still reaches the booking page.
+  useEffect(() => {
+    const brands = settings?.brands
+    if (!brands?.length) return
+    const booking = settings.bookingBrands ?? brands.filter(b => !PUBLIC_BRAND_EXCLUDE.includes(b))
+    publishBrands(brands, booking).catch(e => console.warn('[public_settings] brands', e.message))
+  }, [settings?.brands, settings?.bookingBrands])
 
   // Show alert for today's incomplete todos once on load
   useEffect(() => {
