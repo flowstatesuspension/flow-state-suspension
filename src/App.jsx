@@ -16,7 +16,7 @@ import BookingScreen from './screens/BookingScreen'
 import IntervalScreen from './screens/IntervalScreen'
 import LoginScreen from './screens/LoginScreen'
 import FloatingTimer from './components/FloatingTimer'
-import { publishBrands, publishModels } from './lib/publicLists'
+import { publishBrands, publishModels, publishWorkshopLists, fetchWorkshopLists } from './lib/publicLists'
 
 function TodoAlertModal({ todos, onToggle, onClose }) {
   return (
@@ -98,6 +98,28 @@ function MainApp() {
     resumeOpenTimer()
   }, [data.jobs])
 
+  /**
+   * Adopt the shared brand and model lists before anything is published.
+   *
+   * Each browser keeps its own settings, so a phone that has not seen the
+   * brands added on the laptop would otherwise publish its shorter list over
+   * them. Nothing is mirrored out until this has run.
+   */
+  // undefined while unknown, null when there is no shared copy yet
+  const [sharedLists, setSharedLists] = useState(undefined)
+  useEffect(() => {
+    let cancelled = false
+    fetchWorkshopLists()
+      .then(lists => {
+        if (cancelled) return
+        if (lists) updateSettings(lists)
+        setSharedLists(lists ?? null)
+      })
+      .catch(() => { if (!cancelled) setSharedLists(null) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // Mirror the settings the public booking page needs. It runs in a customer's
   // browser with no access to localStorage, so anything it has to display has
   // to be pushed somewhere it can read.
@@ -118,8 +140,12 @@ function MainApp() {
     const brands = settings?.brands
     if (!brands?.length) return
     const booking = settings.bookingBrands ?? brands.filter(b => !PUBLIC_BRAND_EXCLUDE.includes(b))
+    // Only mirror once a shared copy exists. Until one does, this device's
+    // list is just one device's opinion, and publishing it would overwrite a
+    // longer list kept on another.
+    if (!sharedLists) return
     publishBrands(brands, booking).catch(e => console.warn('[public_settings] brands', e.message))
-  }, [settings?.brands, settings?.bookingBrands])
+  }, [sharedLists, settings?.brands, settings?.bookingBrands])
 
 
   // Show alert for today's incomplete todos once on load
@@ -195,11 +221,11 @@ function MainApp() {
   // depending on it directly would upsert on every render too.
   const modelsSignature = JSON.stringify(mergedModels)
   useEffect(() => {
-    if (!Object.keys(mergedModels).length) return
+    if (!sharedLists || !Object.keys(mergedModels).length) return
     publishModels(mergedModels, settings?.bookingModels)
       .catch(e => console.warn('[public_settings] models', e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelsSignature, settings?.bookingModels])
+  }, [sharedLists, modelsSignature, settings?.bookingModels])
 
   // Merge label overrides into STATUS_CONFIG
   const statusConfig = Object.fromEntries(

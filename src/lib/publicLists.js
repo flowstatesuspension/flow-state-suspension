@@ -12,6 +12,7 @@ import { DEFAULT_BRANDS, PUBLIC_BRAND_EXCLUDE } from '../constants'
 
 const BRANDS_KEY = 'booking_brands'
 const MODELS_KEY = 'booking_models'
+const LISTS_KEY = 'workshop_lists'
 
 async function put(key, value) {
   const { error } = await supabase
@@ -25,6 +26,28 @@ async function put(key, value) {
 async function get(key) {
   const { data } = await supabase.from('public_settings').select('value').eq('key', key).maybeSingle()
   try { return JSON.parse(data?.value || 'null') } catch { return null }
+}
+
+// ── The workshop's own copy ──────────────────────────────────────────────────
+
+/**
+ * Brands and models, including the ones customers never see.
+ *
+ * Settings live in each browser's own storage, so the laptop and the phone
+ * were keeping separate lists — a brand added on one was missing on the other,
+ * and whichever was opened last published its own idea of the list over the
+ * booking form. This row is the shared copy both devices read on load.
+ */
+export const publishWorkshopLists = lists => put(LISTS_KEY, {
+  brands: lists.brands ?? [],
+  bookingBrands: lists.bookingBrands ?? [],
+  models: lists.models ?? {},
+  bookingModels: lists.bookingModels ?? {},
+})
+
+export async function fetchWorkshopLists() {
+  const lists = await get(LISTS_KEY)
+  return lists && Array.isArray(lists.brands) && lists.brands.length ? lists : null
 }
 
 // ── Brands ───────────────────────────────────────────────────────────────────

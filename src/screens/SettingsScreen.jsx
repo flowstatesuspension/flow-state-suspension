@@ -4,7 +4,7 @@ import { STATUS_ORDER, PUBLIC_BRAND_EXCLUDE } from '../constants'
 import { fetchPromoJobs, toRows, toCSV, jobValue, deletePromoJobs, importPromoCSV } from '../lib/promoJobs'
 import { listServices, PACKAGE_FORMATS, PARCEL_DEFAULTS } from '../lib/clickDrop'
 import { loadSpecs, clearSpecsCache, uploadSpecs, revertSpecs } from '../lib/specs'
-import { publishBrands, publishModels, modelsTicked } from '../lib/publicLists'
+import { publishBrands, publishModels, publishWorkshopLists, modelsTicked } from '../lib/publicLists'
 import { sourceHosts } from '../lib/specsImport'
 
 // Shown in the footer. Worth keeping: it is the only way to tell at a glance
@@ -143,7 +143,7 @@ function InlineInput({ value, onChange, type = 'text', prefix, suffix, placehold
 }
 
 // ── Brand editor ──────────────────────────────────────────────────────────────
-function BrandEditor({ brands, bookingBrands, onChange }) {
+function BrandEditor({ brands, bookingBrands, models, bookingModels, onChange }) {
   const [newBrand, setNewBrand] = useState('')
   const [saving, setSaving] = useState(null)
   const [error, setError] = useState(null)
@@ -158,7 +158,11 @@ function BrandEditor({ brands, bookingBrands, onChange }) {
     onChange(nextBrands, nextBooking)
     setError(null)
     try {
-      await publishBrands(nextBrands, nextBooking)
+      await Promise.all([
+        publishBrands(nextBrands, nextBooking),
+        // The whole list, unticked ones included, so the other device sees it
+        publishWorkshopLists({ brands: nextBrands, bookingBrands: nextBooking, models, bookingModels }),
+      ])
       setPublished(true)
       setTimeout(() => setPublished(false), 1800)
     } catch (e) {
@@ -302,7 +306,7 @@ function BrandRow({ brand, onBooking, saving, first, last, onUp, onDown, onToggl
   )
 }
 
-function ModelEditor({ brands, models, settingsModels, bookingModels, onChange }) {
+function ModelEditor({ brands, bookingBrands, models, settingsModels, bookingModels, onChange }) {
   const [activeBrand, setActiveBrand] = useState(brands[0] || '')
   const [newModel, setNewModel] = useState('')
   const [saving, setSaving] = useState(null)
@@ -323,7 +327,10 @@ function ModelEditor({ brands, models, settingsModels, bookingModels, onChange }
       // What the form should offer is the list as shown, which includes models
       // that have only ever appeared on a job.
       const shown = { ...models, [activeBrand]: nextSettingsModels[activeBrand] ?? currentModels }
-      await publishModels(shown, nextBooking)
+      await Promise.all([
+        publishModels(shown, nextBooking),
+        publishWorkshopLists({ brands, bookingBrands, models: nextSettingsModels, bookingModels: nextBooking }),
+      ])
       setPublished(true)
       setTimeout(() => setPublished(false), 1800)
     } catch (e) {
@@ -968,6 +975,8 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
           <BrandEditor
             brands={settings.brands}
             bookingBrands={settings.bookingBrands ?? settings.brands.filter(b => !PUBLIC_BRAND_EXCLUDE.includes(b))}
+            models={settings.models}
+            bookingModels={settings.bookingModels}
             onChange={(brands, bookingBrands) => updateSettings({ brands, bookingBrands })}
           />
         </Accordion>
@@ -975,6 +984,7 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
         <Accordion title="Models" icon={iconList}>
           <ModelEditor
             brands={settings.brands}
+            bookingBrands={settings.bookingBrands ?? settings.brands}
             models={settings.models}
             settingsModels={settings.models}
             bookingModels={settings.bookingModels}
