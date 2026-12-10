@@ -56,14 +56,20 @@ export async function fetchPublicBrands(catalogueBrands = []) {
 export const modelsTicked = (bookingModels, brand, models) =>
   bookingModels?.[brand] ?? models ?? []
 
-/** `{ Fox: ['36', '38'], … }` — only the ticked ones, in the order shown. */
+/**
+ * `{ Fox: ['36', '38'], … }` — only the ticked ones, in the order shown.
+ *
+ * A brand with models but none ticked is published as an empty list, not left
+ * out: leaving it out reads as "nothing said about this brand" and brings all
+ * of them back, which is the opposite of unticking them all. Empty means the
+ * customer types the model themselves.
+ */
 export function publishModels(models, bookingModels) {
   const out = {}
   for (const [brand, list] of Object.entries(models || {})) {
     if (brand.startsWith('_deleted_') || !list?.length) continue
     const ticked = modelsTicked(bookingModels, brand, list)
-    const chosen = list.filter(m => ticked.includes(m))
-    if (chosen.length) out[brand] = chosen
+    out[brand] = list.filter(m => ticked.includes(m))
   }
   return put(MODELS_KEY, out)
 }
@@ -79,7 +85,8 @@ export async function fetchPublicModels(catalogue = []) {
 
   return brand => {
     const list = published?.[brand]
-    if (Array.isArray(list) && list.length) return list
+    // An empty list is an answer; a missing one is not.
+    if (Array.isArray(list)) return list
     return [...(fromCatalogue[brand] || [])].sort((a, b) => a.localeCompare(b))
   }
 }
