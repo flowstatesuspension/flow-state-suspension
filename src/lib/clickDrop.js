@@ -127,7 +127,10 @@ function parcelSetting(settings, kind) {
  * of its parts and sized to the largest thing in it.
  */
 export function parcelFor(kinds, settings) {
-  const counts = { fork: 0, shock: 0 }
+  // 'skip' is a unit travelling inside another one's box: a shock packed in
+  // with the fork is already paid for by the fork's parcel, so counting its
+  // weight again buys postage for a kilo that is not there.
+  const counts = { fork: 0, shock: 0, skip: 0 }
   kinds.forEach(k => { counts[k] = (counts[k] || 0) + 1 })
 
   let weightInGrams = 0
@@ -158,6 +161,8 @@ export function describeParcel(counts) {
   if (counts.shock) bits.push(`${counts.shock} shock${counts.shock === 1 ? '' : 's'}`)
   return bits.join(' + ') || 'nothing'
 }
+
+export const PARCEL_KINDS = [['fork', 'Fork'], ['shock', 'Shock'], ['skip', 'In with it']]
 
 /** Keep the Click & Drop order number against the job, so it is sent once. */
 export async function recordOrderOnJob(jobId, result) {

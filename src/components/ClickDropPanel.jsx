@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { format, parseISO } from 'date-fns'
 import { listServices, createOrder, markDespatched, recordOrderOnJob, parseUKAddress,
-         classifyUnit, isPostageLine, parcelFor, describeParcel, PACKAGE_FORMATS } from '../lib/clickDrop'
+         classifyUnit, isPostageLine, parcelFor, describeParcel, PARCEL_KINDS, PACKAGE_FORMATS } from '../lib/clickDrop'
 
 const CLICK_AND_DROP = 'https://business.parcel.royalmail.com/orders/'
 
@@ -67,6 +67,7 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
   function setAddrField(key, v) { setTouched(true); setAddr(a => ({ ...a, [key]: v })) }
 
   const parcel = parcelFor(kinds, settings)
+  const countedUnits = parcel.contents.reduce((t, c) => t + c.quantity, 0)
   const weight = weightOverride ?? String(parcel.weightInGrams)
   const pkgFormat = formatOverride ?? parcel.packageFormat
 
@@ -110,9 +111,10 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
         shippingCostCharged: postageCharged,
         contents: parcel.contents.map(c => ({
           ...c,
-          // Split the goods value across the box so Click & Drop shows what is
-          // in it at what it was worth, not a single lump.
-          unitValue: units.length ? Math.round((goodsValue / units.length) * 100) / 100 : 0,
+          // Split across what is actually listed, not across every unit on the
+          // job: an item riding along unlisted still has to have its value in
+          // the box, or the declared contents come to less than the order.
+          unitValue: countedUnits ? Math.round((goodsValue / countedUnits) * 100) / 100 : 0,
         })),
         specialInstructions: job?.notes || '',
       })
@@ -223,17 +225,19 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
             <div className="rounded-lg border border-violet-100 bg-violet-50/60 p-2 space-y-1.5">
               {units.map((u, i) => (
                 <div key={u.id ?? i} className="flex items-center gap-2">
-                  <span className="flex-1 min-w-0 truncate text-[11px] text-slate-600">
+                  <span className={`flex-1 min-w-0 truncate text-[11px] ${
+                    kinds[i] === 'skip' ? 'text-slate-400 line-through' : 'text-slate-600'
+                  }`}>
                     {[u.brand, u.model].filter(Boolean).join(' ') || `Unit ${i + 1}`}
                   </span>
                   <div className="flex rounded-md overflow-hidden border border-violet-200 shrink-0">
-                    {['fork', 'shock'].map(k => (
+                    {PARCEL_KINDS.map(([k, label]) => (
                       <button key={k} type="button"
                         onClick={() => setKinds(ks => ks.map((v, n) => (n === i ? k : v)))}
-                        className={`px-2 py-0.5 text-[10px] font-bold capitalize ${
+                        className={`px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
                           kinds[i] === k ? 'bg-violet-600 text-white' : 'bg-white text-violet-600'
                         }`}>
-                        {k}
+                        {label}
                       </button>
                     ))}
                   </div>
@@ -243,6 +247,12 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
                 {describeParcel(parcel.counts)} → one {(PACKAGE_FORMATS.find(([k]) => k === pkgFormat) || [, pkgFormat])[1].toLowerCase()},
                 {' '}{(Number(weight) / 1000).toFixed(1)}kg
               </p>
+              {parcel.counts.skip > 0 && (
+                <p className="text-[10px] text-slate-400">
+                  {parcel.counts.skip === 1 ? '1 item is' : `${parcel.counts.skip} items are`} going in with
+                  the rest, so {parcel.counts.skip === 1 ? 'it adds' : 'they add'} nothing of {parcel.counts.skip === 1 ? 'its' : 'their'} own.
+                </p>
+              )}
               {postageCharged > 0 && (
                 <p className="text-[10px] text-slate-400">
                   £{postageCharged.toFixed(2)} postage charged — sent as the shipping cost, not as an item.
