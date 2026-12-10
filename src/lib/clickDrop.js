@@ -95,6 +95,13 @@ export function parseUKAddress(raw) {
 const SHOCK_HINTS = /(shock|dpx|dps|dhx|float\s*x|\bx2\b|super\s*deluxe|\bdeluxe\b|vivid|monarch|kage|\bttx\b|air\s*can|inline)/i
 const FORK_HINTS = /(fork|\b3[2468]\b|\b40\b|pike|lyrik|zeb|yari|revelation|\bsid\b|boxxer|mezzer|mastodon|helm|ribbon|durolux|\bz1\b|\bz2\b)/i
 
+/**
+ * A "Postage / Royal Mail" line is on the job to capture what the customer is
+ * billed for postage. It is money, not cargo: it never goes in the box, and
+ * Royal Mail has its own field for it — shippingCostCharged.
+ */
+export const isPostageLine = unit => /postage/i.test(unit?.brand || '')
+
 export function classifyUnit(unit) {
   const text = `${unit?.brand || ''} ${unit?.model || ''}`
   if (SHOCK_HINTS.test(text) && !FORK_HINTS.test(text)) return 'shock'

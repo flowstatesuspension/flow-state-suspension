@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { format, parseISO } from 'date-fns'
 import { listServices, createOrder, markDespatched, recordOrderOnJob, parseUKAddress,
-         classifyUnit, parcelFor, describeParcel, PACKAGE_FORMATS } from '../lib/clickDrop'
+         classifyUnit, isPostageLine, parcelFor, describeParcel, PACKAGE_FORMATS } from '../lib/clickDrop'
 
 const CLICK_AND_DROP = 'https://business.parcel.royalmail.com/orders/'
 
@@ -34,7 +34,12 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
     ? { orderIdentifier: job.clickdrop_order_id, trackingNumber: job.tracking_number || null }
     : null
 
-  const units = job?.units || []
+  const allUnits = job?.units || []
+  // What actually travels, and what the customer was charged to send it.
+  const units = allUnits.filter(u => !isPostageLine(u))
+  const price = u => parseFloat(u.price) || 0
+  const postageCharged = allUnits.filter(isPostageLine).reduce((t, u) => t + price(u), 0)
+  const goodsValue = units.length ? units.reduce((t, u) => t + price(u), 0) : (value || 0)
 
   const [open, setOpen] = useState(false)
   const [addr, setAddr] = useState(() => ({ ...parseUKAddress(address), fullName: customerName || '' }))
@@ -99,14 +104,15 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
         weightInGrams: Number(weight) || 0,
         packageFormat: pkgFormat,
         serviceCode: serviceCode || '',
-        value: value || 0,
+        value: goodsValue,
+        // Royal Mail's own field for what you charged the customer to post it,
+        // which is exactly what the Postage line on the job is.
+        shippingCostCharged: postageCharged,
         contents: parcel.contents.map(c => ({
           ...c,
-          // Split the job value across the box so Click & Drop shows what is
+          // Split the goods value across the box so Click & Drop shows what is
           // in it at what it was worth, not a single lump.
-          unitValue: parcel.contents.length && units.length
-            ? Math.round(((value || 0) / units.length) * 100) / 100
-            : 0,
+          unitValue: units.length ? Math.round((goodsValue / units.length) * 100) / 100 : 0,
         })),
         specialInstructions: job?.notes || '',
       })
@@ -237,6 +243,11 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
                 {describeParcel(parcel.counts)} → one {(PACKAGE_FORMATS.find(([k]) => k === pkgFormat) || [, pkgFormat])[1].toLowerCase()},
                 {' '}{(Number(weight) / 1000).toFixed(1)}kg
               </p>
+              {postageCharged > 0 && (
+                <p className="text-[10px] text-slate-400">
+                  £{postageCharged.toFixed(2)} postage charged — sent as the shipping cost, not as an item.
+                </p>
+              )}
             </div>
           )}
 

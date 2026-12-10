@@ -165,7 +165,8 @@ export default async function handler(req, res) {
             : {}),
         }],
         // The serviced unit is the customer's own property coming home: its
-        // value is what the service cost, which is what you insure.
+        // value is what the service cost, which is what you insure. Postage
+        // billed to the customer is not part of that — it has its own field.
         subtotal: money(o.value),
         shippingCostCharged: money(o.shippingCostCharged),
         total: money(o.value) + money(o.shippingCostCharged),
