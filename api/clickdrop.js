@@ -11,8 +11,6 @@
  * Docs: https://api.parcel.royalmail.com/  (OpenAPI: /doc/v1/click-and-drop-api-v1.yaml)
  */
 
-import { signedIn, readBody } from './_lib.js'
-
 const BASE = 'https://api.parcel.royalmail.com/api/v1'
 
 // The Click & Drop package format values are lower camel case; the OLP service
@@ -60,6 +58,27 @@ async function royalMail(path, { method = 'GET', body } = {}) {
   return data
 }
 
+/**
+ * This endpoint spends money, so it is not open to the internet: the caller
+ * has to hold a live Work State session. Asking Supabase to identify the token
+ * avoids keeping a JWT secret here.
+ */
+async function signedIn(req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')
+  if (!token) return false
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
+  const anon = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
+  if (!url || !anon) return false
+  try {
+    const res = await fetch(`${url}/auth/v1/user`, {
+      headers: { Authorization: `Bearer ${token}`, apikey: anon },
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 const money = n => Math.max(0, Math.round((Number(n) || 0) * 100) / 100)
 const trim = (v, max) => String(v ?? '').trim().slice(0, max)
 
@@ -72,7 +91,7 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Sign in again — Click & Drop needs a live session.' })
   }
 
-  const body = readBody(req)
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
 
   try {
     // ── Services available to this account, with prices ─────────────────────
