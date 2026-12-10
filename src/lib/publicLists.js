@@ -50,6 +50,47 @@ export async function fetchWorkshopLists() {
   return lists && Array.isArray(lists.brands) && lists.brands.length ? lists : null
 }
 
+const union = (first = [], second = []) => [...first, ...second.filter(x => !first.includes(x))]
+
+/**
+ * Combine the shared copy with whatever this device already had.
+ *
+ * Adopting the shared copy wholesale once deleted seven brands: a phone that
+ * had never seen them wrote its shorter list, and the laptop took it. So the
+ * shared copy sets the order and nothing is ever dropped — a name this device
+ * knows and the shared copy does not goes on the end, and gets published back.
+ *
+ * The cost is that removing a brand on one device does not remove it on the
+ * other; it comes back on the next load and has to be removed there too.
+ * Losing a name is worse than keeping one too long.
+ */
+export function mergeLists(shared, local = {}) {
+  const brands = union(shared.brands, local.brands)
+  const models = { ...(shared.models || {}) }
+  for (const [brand, list] of Object.entries(local.models || {})) {
+    models[brand] = union(models[brand], list)
+  }
+
+  const bookingModels = { ...(shared.bookingModels || {}) }
+  for (const [brand, list] of Object.entries(local.bookingModels || {})) {
+    bookingModels[brand] = union(bookingModels[brand], list)
+  }
+
+  return {
+    brands,
+    // A brand only this device knows is offered unless it says otherwise.
+    bookingBrands: union(shared.bookingBrands, (local.bookingBrands || []).filter(
+      b => !(shared.brands || []).includes(b))),
+    models,
+    bookingModels,
+  }
+}
+
+/** Did merging add anything the shared copy was missing? */
+export const listsDiffer = (merged, shared) =>
+  JSON.stringify(merged.brands) !== JSON.stringify(shared.brands) ||
+  JSON.stringify(merged.models) !== JSON.stringify(shared.models || {})
+
 // ── Brands ───────────────────────────────────────────────────────────────────
 
 /** Push the workshop's list, in its order, to where the booking form reads. */

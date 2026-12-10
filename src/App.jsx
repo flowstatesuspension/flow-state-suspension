@@ -16,7 +16,7 @@ import BookingScreen from './screens/BookingScreen'
 import IntervalScreen from './screens/IntervalScreen'
 import LoginScreen from './screens/LoginScreen'
 import FloatingTimer from './components/FloatingTimer'
-import { publishBrands, publishModels, publishWorkshopLists, fetchWorkshopLists } from './lib/publicLists'
+import { publishBrands, publishModels, publishWorkshopLists, fetchWorkshopLists, mergeLists, listsDiffer } from './lib/publicLists'
 
 function TodoAlertModal({ todos, onToggle, onClose }) {
   return (
@@ -109,11 +109,19 @@ function MainApp() {
   const [sharedLists, setSharedLists] = useState(undefined)
   useEffect(() => {
     let cancelled = false
+    const mine = {
+      brands: settings?.brands, bookingBrands: settings?.bookingBrands,
+      models: settings?.models, bookingModels: settings?.bookingModels,
+    }
     fetchWorkshopLists()
       .then(lists => {
         if (cancelled) return
-        if (lists) updateSettings(lists)
-        setSharedLists(lists ?? null)
+        if (!lists) { setSharedLists(null); return }
+        const merged = mergeLists(lists, mine)
+        updateSettings(merged)
+        setSharedLists(merged)
+        // Put back anything only this device knew, so the other one gets it too
+        if (listsDiffer(merged, lists)) publishWorkshopLists(merged).catch(() => {})
       })
       .catch(() => { if (!cancelled) setSharedLists(null) })
     return () => { cancelled = true }
