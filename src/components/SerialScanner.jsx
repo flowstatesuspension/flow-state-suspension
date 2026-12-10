@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { reloadForUpdate } from '../lib/updates'
-import { readSerials, cropToGuide, releaseReader } from '../lib/readSerial'
+import { readSerials, cropToGuide, imageFromFile, stripAround, releaseReader } from '../lib/readSerial'
 
 /**
  * Read a serial from the barcode on the unit, using the phone's camera.
@@ -28,6 +28,57 @@ export default function SerialScanner({ onFound, onClose }) {
   const [reading, setReading] = useState(false)
   const [found, setFound] = useState(null)   // { candidates, raw } awaiting a choice
   const [readError, setReadError] = useState(null)
+  const photoRef = useRef(null)
+  const [source, setSource] = useState(null)   // what the last read actually looked at
+  const [photo, setPhoto] = useState(null)    // a still, waiting to be pointed at
+
+  /**
+   * Hold on to the photograph and let the serial be pointed out.
+   *
+   * Reading the whole frame does not work — Tesseract cannot find a line of
+   * small text in a big picture, and returns confident nonsense. One tap on
+   * the serial turns it into the tight, full-resolution crop that reads in
+   * about a tenth of a second.
+   */
+  async function openPhoto(file) {
+    if (!file) return
+    setReadError(null)
+    try {
+      const loaded = await imageFromFile(file)
+      setPhoto(loaded)
+    } catch (e) {
+      setReadError(e?.message || 'That photo could not be opened.')
+    } finally {
+      if (photoRef.current) photoRef.current.value = ''
+    }
+  }
+
+  async function readAt(event) {
+    if (!photo) return
+    const box = event.currentTarget.getBoundingClientRect()
+    const point = event.touches?.[0] ?? event.changedTouches?.[0] ?? event
+    const fraction = {
+      x: (point.clientX - box.left) / box.width,
+      y: (point.clientY - box.top) / box.height,
+    }
+    setReading(true)
+    setReadError(null)
+    try {
+      const strip = stripAround(photo.img, fraction)
+      const result = await readSerials(strip)
+      setSource({ kind: 'photo', width: photo.width, height: photo.height, raw: result.raw })
+      if (!result.candidates.length) {
+        setReadError('Nothing readable there. Tap directly on the serial, or take a closer photo.')
+      } else {
+        setFound(result)
+      }
+    } catch (e) {
+      setReadError(e?.message || 'Could not read that.')
+    } finally {
+      setReading(false)
+    }
+  }
+
 
   /**
    * Read the text inside the guide box.
@@ -46,6 +97,8 @@ export default function SerialScanner({ onFound, onClose }) {
       const canvas = cropToGuide(video, box)
       if (!canvas) throw new Error('The camera has not started yet.')
       const result = await readSerials(canvas)
+      const live = trackRef.current?.getSettings?.() || {}
+      setSource({ kind: 'live', width: live.width || video.videoWidth, height: live.height || video.videoHeight, raw: result.raw })
       if (!result.candidates.length) {
         setReadError('Nothing readable in the frame. Fill it with the serial and hold still.')
       } else {
@@ -163,6 +216,7 @@ export default function SerialScanner({ onFound, onClose }) {
     start()
     return () => {
       cancelled = true
+      photo?.release?.()
       controlsRef.current?.stop()
       // Ours to open, ours to close: the light stays on otherwise.
       trackRef.current?.stop()
@@ -213,6 +267,37 @@ export default function SerialScanner({ onFound, onClose }) {
         )}
       </div>
 
+      {photo && !found && (
+        <div className="absolute inset-0 z-10 bg-black flex flex-col">
+          <div className="flex-1 relative overflow-hidden" onClick={readAt}>
+            <img src={photo.img.src} alt="" className="absolute inset-0 w-full h-full object-contain" />
+            {reading && (
+              <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                <p className="text-white text-[14px] font-semibold">Reading…</p>
+              </div>
+            )}
+          </div>
+          <div className="px-5 py-3 safe-bottom space-y-2 shrink-0">
+            <p className="text-[13px] text-white text-center font-semibold">Tap the serial</p>
+            <p className="text-[11px] text-slate-400 text-center leading-relaxed">
+              Pinch to zoom first if it is small. Reading the whole photo does not work —
+              it needs to know which line to look at.
+            </p>
+            {readError && <p className="text-[12px] text-amber-300 text-center">{readError}</p>}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { photo.release?.(); setPhoto(null); setReadError(null) }}
+                className="flex-1 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white text-[13px] font-semibold">
+                Back
+              </button>
+              <button type="button" onClick={() => photoRef.current?.click()}
+                className="flex-1 py-2.5 rounded-xl bg-white text-slate-900 text-[13px] font-bold">
+                Another photo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {found && (
         <div className="absolute inset-0 z-10 bg-black/85 flex flex-col justify-end">
           <div className="bg-slate-900 rounded-t-2xl p-4 safe-bottom">
@@ -223,7 +308,7 @@ export default function SerialScanner({ onFound, onClose }) {
             <div className="space-y-2">
               {found.candidates.map(text => (
                 <button key={text} type="button"
-                  onClick={() => { navigator.vibrate?.(30); onFound(text) }}
+                  onClick={() => { navigator.vibrate?.(30); photo?.release?.(); onFound(text) }}
                   className="w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2.5 text-left active:bg-white/20">
                   <span className="font-mono text-[15px] text-white tracking-wide break-all">{text}</span>
                 </button>
@@ -277,17 +362,33 @@ export default function SerialScanner({ onFound, onClose }) {
         )}
 
         {!error && !stale && (
-          <button type="button" onClick={readText} disabled={reading || starting}
-            className="w-full py-3 rounded-xl bg-white text-slate-900 text-[14px] font-bold active:bg-slate-200 disabled:opacity-50">
-            {reading ? 'Reading…' : 'Read the serial'}
-          </button>
+          <>
+            <input ref={photoRef} type="file" accept="image/*" capture="environment"
+              className="hidden" onChange={e => openPhoto(e.target.files?.[0])} />
+            <button type="button" onClick={() => photoRef.current?.click()} disabled={reading}
+              className="w-full py-3 rounded-xl bg-white text-slate-900 text-[14px] font-bold active:bg-slate-200 disabled:opacity-50">
+              Photograph the serial
+            </button>
+            <button type="button" onClick={readText} disabled={reading || starting}
+              className="w-full py-2 rounded-xl bg-white/10 border border-white/20 text-white text-[13px] font-semibold active:bg-white/20 disabled:opacity-50">
+              Read from the preview
+            </button>
+          </>
         )}
 
         {readError && <p className="text-[12px] text-amber-300 text-center leading-relaxed">{readError}</p>}
 
         <p className="text-[12px] text-slate-400 text-center leading-relaxed">
-          Fill the frame with the serial and tap Read. A barcode is picked up on its own.
+          The photo uses the proper camera and reads far better. A barcode is picked
+          up on its own, without either button.
         </p>
+
+        {source && (
+          <p className="text-[10px] text-slate-500 text-center leading-relaxed">
+            Last read: {source.kind === 'photo' ? 'photo' : 'preview'} {source.width}×{source.height}
+            {source.raw ? ` — saw “${source.raw.replace(/\s+/g, ' ').slice(0, 40)}”` : ' — saw nothing'}
+          </p>
+        )}
 
         {patient && !error && (
           <div className="rounded-xl bg-white/10 border border-white/20 p-3">

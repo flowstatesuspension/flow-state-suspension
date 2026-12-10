@@ -10,6 +10,65 @@
  */
 
 let workerPromise = null
+let modulePromise = null
+
+function tesseract() {
+  // CommonJS: some bundlers synthesise named exports, some put the module
+  // object on .default. Take whichever is there.
+  if (!modulePromise) {
+    modulePromise = import('tesseract.js').then(m => m.default ?? m)
+  }
+  return modulePromise
+}
+
+/**
+ * Open a photograph without copying it into a canvas.
+ *
+ * The still camera gives about twelve megapixels against the video stream's
+ * one, and the Camera app focuses it properly on something small and close.
+ * Keeping the image itself, rather than a canvas of it, leaves those pixels
+ * available to crop from and avoids holding 48 MB of bitmap.
+ */
+export function imageFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => resolve({
+      img,
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      release: () => URL.revokeObjectURL(url),
+    })
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That photo could not be opened.')) }
+    img.src = url
+  })
+}
+
+/**
+ * The strip of a photograph around a point, at full resolution.
+ *
+ * Measured: a whole photograph reads as nonsense — Tesseract cannot find a
+ * small line of text in a big frame, and returned a confidence of 1 on an
+ * image whose serial it read perfectly once cropped. A strip is what works,
+ * and the person tapping the serial is a surer way to find it than anything
+ * automatic.
+ */
+export function stripAround(img, fraction, { widthShare = 0.7, heightShare = 0.10 } = {}) {
+  const sw = Math.round(img.naturalWidth * widthShare)
+  const sh = Math.round(img.naturalHeight * heightShare)
+  const sx = Math.max(0, Math.min(img.naturalWidth - sw, Math.round(img.naturalWidth * fraction.x - sw / 2)))
+  const sy = Math.max(0, Math.min(img.naturalHeight - sh, Math.round(img.naturalHeight * fraction.y - sh / 2)))
+
+  // Same target band height as the live crop, for the same reason.
+  const zoom = Math.min(4, Math.max(1, 420 / sh))
+  const out = document.createElement('canvas')
+  out.width = Math.round(sw * zoom)
+  out.height = Math.round(sh * zoom)
+  const ctx = out.getContext('2d')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, out.width, out.height)
+  return out
+}
 
 async function getWorker() {
   if (!workerPromise) {
@@ -17,8 +76,7 @@ async function getWorker() {
       // Tesseract is CommonJS. Bundlers disagree about where that lands
       // under a dynamic import — some synthesise named exports, some put the
       // whole module object on .default. Take whichever is there.
-      const mod = await import('tesseract.js')
-      const { createWorker, PSM, OEM } = mod.default ?? mod
+      const { createWorker, PSM, OEM } = await tesseract()
       // Served from here, not a CDN: this gets used on a bench, and the
       // moment you need it is the moment the signal is worst. Same reason the
       // cards are a file rather than a lookup.
@@ -32,9 +90,13 @@ async function getWorker() {
         // Serials are upper case letters and digits. Telling it so stops
         // "S" becoming "5" half the time, and rules out punctuation entirely.
         tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',
-        // The guide box is a thin band holding one line. Telling it that beats
-        // SPARSE_TEXT, which goes looking for scattered text that is not there.
-        tessedit_pageseg_mode: PSM.SINGLE_LINE,
+        // Scattered text, not one line. A sticker carries the brand and the
+        // date as well as the serial, and any crop wide enough to be worth
+        // reading catches a neighbour — at which point SINGLE_LINE returns
+        // nothing at all rather than the line you wanted. Measured: a crop
+        // holding a serial and MADE IN TAIWAN read perfectly as sparse text
+        // and came back empty as a single line, at every contrast tried.
+        tessedit_pageseg_mode: PSM.SPARSE_TEXT,
         // Without this it guesses the resolution and warns; a crop blown up
         // for reading is about this.
         user_defined_dpi: '300',
