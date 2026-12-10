@@ -195,6 +195,8 @@ export function useData() {
       pickup_date: jobData.pickup_date,
       notes: jobData.notes,
       promo: jobData.promo === true,
+      // Set at booking, but a customer can change their mind afterwards
+      ...(jobData.delivery_method ? { delivery_method: jobData.delivery_method } : {}),
     }
     // promo arrived after the rest of the row. If supabase-promo.sql hasn't been
     // run, saving a job must still work — losing the flag is a nuisance, losing

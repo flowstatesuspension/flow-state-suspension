@@ -58,7 +58,11 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
   const [error, setError] = useState(null)
   const [copiedSerial, setCopiedSerial] = useState(null)
   const [noPhoneWarning, setNoPhoneWarning] = useState(false)
-  const isPostal = job?.delivery_method === 'post'
+  // Customers change their mind, so how the job goes back is editable rather
+  // than fixed at booking. Kept out of `form` because the return address is
+  // saved against the customer, not the job, and reads this on the way past.
+  const [isPostal, setIsPostal] = useState(job?.delivery_method === 'post')
+  const hasClickDropOrder = Boolean(job?.clickdrop_order_id)
   const [returnAddress, setReturnAddress] = useState(job?.customers?.address || '')
   const [copiedAddress, setCopiedAddress] = useState(false)
 
@@ -131,7 +135,13 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
     if (units.some(u => !u.brand.trim())) { setError('Each unit needs a brand'); return }
     setSaving(true); setError(null)
     try {
-      await onSave({ ...form, id: job?.id, customer_id: job?.customer_id, customer_address: isPostal ? returnAddress.trim() : undefined }, units)
+      await onSave({
+        ...form,
+        id: job?.id,
+        customer_id: job?.customer_id,
+        delivery_method: isPostal ? 'post' : 'dropoff',
+        customer_address: isPostal ? returnAddress.trim() : undefined,
+      }, units)
       onClose()
     } catch (e) {
       setError(e.message)
@@ -287,6 +297,36 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
               <input type="date" value={form.pickup_date} onChange={e => setField('pickup_date', e.target.value)} className="input w-full" />
             </div>
           </div>
+
+          {/* How it goes back. A tick, like Promo — the banner, the return
+              address and Click & Drop all follow from it. */}
+          <button
+            type="button"
+            onClick={() => setIsPostal(v => !v)}
+            aria-pressed={isPostal}
+            className="flex items-center gap-2 py-0.5 text-left"
+          >
+            <span className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${
+              isPostal ? 'bg-violet-600 border-violet-600' : 'border-slate-300'
+            }`}>
+              {isPostal && (
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" strokeWidth={3}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+              )}
+            </span>
+            <span className={`text-sm ${isPostal ? 'font-semibold text-violet-700' : 'text-slate-600'}`}>
+              Send It
+            </span>
+            <span className="text-[11px] text-slate-400">goes back by post</span>
+          </button>
+          {!isPostal && hasClickDropOrder && (
+            <p className="text-[11px] text-amber-600 -mt-1">
+              This job already has Click &amp; Drop order {job.clickdrop_order_id}. Saving it as a
+              collection leaves that order behind in Click &amp; Drop — cancel it there if the parcel
+              isn't going.
+            </p>
+          )}
 
           {/* Notes */}
           <textarea value={form.notes} onChange={e => setField('notes', e.target.value)} placeholder="Job notes…" rows={2} className="input w-full resize-none" />
