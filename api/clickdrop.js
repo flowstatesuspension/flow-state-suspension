@@ -180,7 +180,11 @@ export default async function handler(req, res) {
         postageDetails: {
           ...(o.serviceCode ? { serviceCode: trim(o.serviceCode, 10) } : {}),
           sendNotificationsTo: 'recipient',
-          receiveEmailNotification: Boolean(o.email),
+          // Carrying the phone number is not the same as asking Royal Mail to
+          // use it: both notifications have to be requested, and they are only
+          // worth requesting when there is something to send them to.
+          receiveEmailNotification: Boolean(emailAddress),
+          receiveSmsNotification: Boolean(phoneNumber),
         },
       }
 
