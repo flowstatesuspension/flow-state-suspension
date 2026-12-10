@@ -16,6 +16,7 @@ import BookingScreen from './screens/BookingScreen'
 import IntervalScreen from './screens/IntervalScreen'
 import LoginScreen from './screens/LoginScreen'
 import FloatingTimer from './components/FloatingTimer'
+import UpdateBar from './components/UpdateBar'
 import { publishBrands, publishModels, publishWorkshopLists, fetchWorkshopLists, mergeLists, listsDiffer } from './lib/publicLists'
 
 function TodoAlertModal({ todos, onToggle, onClose }) {
@@ -260,6 +261,7 @@ function MainApp() {
         {activeTab === 'analytics' && <AnalyticsScreen {...data} settings={enrichedSettings} />}
         {activeTab === 'settings'  && <SettingsScreen  jobs={data.jobs} customers={data.customers} settings={enrichedSettings} updateSettings={updateSettings} refresh={data.refresh} />}
       </div>
+      <UpdateBar />
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab}
         badges={{ autobook: data.bookingRequests?.filter(r => r.status === 'pending').length || 0 }} />
       {activeTimer && (

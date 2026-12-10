@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { reloadForUpdate } from '../lib/updates'
 
 /**
  * Read a serial from the barcode on the unit, using the phone's camera.
@@ -21,6 +22,7 @@ export default function SerialScanner({ onFound, onClose }) {
   const [canTorch, setCanTorch] = useState(false)
   const [zoom, setZoom] = useState(null)      // null when the camera has no zoom
   const [patient, setPatient] = useState(false)
+  const [stale, setStale] = useState(false)
 
   // After a while with nothing read, say so: a sticker with no barcode looks
   // exactly like one the camera cannot focus on, and both leave you staring.
@@ -97,6 +99,13 @@ export default function SerialScanner({ onFound, onClose }) {
       } catch (e) {
         if (cancelled) return
         setStarting(false)
+        // The decoder is fetched on demand, so this is where a stale build
+        // shows itself: the chunk it asks for is gone and the server answers
+        // with the page instead.
+        if (/dynamically imported|MIME type|Importing a module script/i.test(String(e?.message))) {
+          setStale(true)
+          return
+        }
         setError(
           e?.name === 'NotAllowedError'
             ? 'The camera is blocked for this site. Allow it in Settings → Safari → Camera, then try again.'
@@ -135,7 +144,21 @@ export default function SerialScanner({ onFound, onClose }) {
           </div>
         )}
 
-        {(starting || error) && (
+        {stale && (
+          <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/80">
+            <div className="text-center">
+              <p className="text-sm text-slate-200 leading-relaxed">
+                The scanner belongs to a newer version of the app than this one.
+              </p>
+              <button type="button" onClick={reloadForUpdate}
+                className="mt-3 px-4 py-2 rounded-xl bg-sky-500 text-white text-[13px] font-bold">
+                Update and try again
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!stale && (starting || error) && (
           <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/70">
             <p className={`text-center text-sm leading-relaxed ${error ? 'text-red-300' : 'text-slate-300'}`}>
               {error || 'Starting the camera…'}
