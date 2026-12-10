@@ -1,11 +1,5 @@
 {
-  "rewrites": [
-    {
-      "comment": "SPA fallback. /api is excluded explicitly: functions win over rewrites anyway, but a serverless endpoint quietly answered by index.html is a bad hour to debug.",
-      "source": "/((?!api/).*)",
-      "destination": "/"
-    }
-  ],
+  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/" }],
   "headers": [
     {
       "source": "/sw.js",
