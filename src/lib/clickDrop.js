@@ -33,6 +33,16 @@ export const createOrder = order => call({ action: 'create', order })
 export const markDespatched = orderIdentifier => call({ action: 'despatch', orderIdentifier })
 export const fetchOrderStatus = orderIdentifier => call({ action: 'status', orderIdentifier })
 
+/**
+ * Is this one going back by post?
+ *
+ * The value written everywhere is 'post'. 'postal' is accepted because the
+ * jobs table cannot be read from here to prove no older row says it, and a
+ * parcel missing from the list is worse than a spelling allowed twice.
+ */
+export const isPostalJob = job =>
+  !job?.archived && (job?.delivery_method === 'post' || job?.delivery_method === 'postal')
+
 /** Every order's state in one call, for the Send It list. */
 export const fetchOrderStatuses = orderIdentifiers =>
   call({ action: 'statuses', orderIdentifiers })

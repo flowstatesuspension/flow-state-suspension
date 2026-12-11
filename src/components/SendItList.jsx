@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { format, parseISO } from 'date-fns'
-import { fetchOrderStatuses, postalStage, trackingUrl } from '../lib/clickDrop'
+import { fetchOrderStatuses, postalStage, trackingUrl, isPostalJob } from '../lib/clickDrop'
 
 const TONE = {
   green: 'bg-green-50 text-green-700 border-green-200',
@@ -18,7 +18,7 @@ const TONE = {
 export default function SendItList({ jobs, onOpenJob, onClose }) {
   const postal = useMemo(
     () => jobs
-      .filter(j => j.delivery_method === 'postal' && !j.archived)
+      .filter(isPostalJob)
       .sort((a, b) => (b.clickdrop_sent_at || '').localeCompare(a.clickdrop_sent_at || '')
                    || (a.pickup_date || '').localeCompare(b.pickup_date || '')),
     [jobs])

@@ -8,6 +8,7 @@ import MonthCalendar from '../components/MonthCalendar'
 import DayView from '../components/DayView'
 import JobModal from '../components/JobModal'
 import SendItList from '../components/SendItList'
+import { isPostalJob } from '../lib/clickDrop'
 import JobSearch from '../components/JobSearch'
 
 function jobsInPeriod(jobs, calView, viewMode, dayAnchor, weekAnchor, monthAnchor) {
@@ -198,7 +199,7 @@ export default function JobsScreen({ jobs, customers, todos = [], bookingRequest
 
   // Parcels are counted across every job, not the period on screen: one
   // posted a fortnight ago is still out there.
-  const postalCount = jobs.filter(j => j.delivery_method === 'postal' && !j.archived).length
+  const postalCount = jobs.filter(isPostalJob).length
 
   const activeJobs   = periodJobs.filter(j => !allComplete(j) && !allOnHold(j))
   const completeJobs = viewMode === 'work' ? periodJobs.filter(allComplete) : []
