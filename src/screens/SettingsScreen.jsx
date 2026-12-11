@@ -790,11 +790,11 @@ export default function SettingsScreen({ jobs, customers, settings, updateSettin
               className="w-full flex items-center gap-3 px-4 py-3.5 text-left border-t border-slate-50 active:bg-slate-50"
             >
               <div className="flex-1">
-                <p className="text-sm text-slate-600">Search Every Brand</p>
+                <p className="text-sm text-slate-600">Fall Back To Other Brands</p>
                 <p className="text-xs text-slate-400">
                   {settings.specsAllBrands
-                    ? 'All six brands offered on every unit'
-                    : 'Only cards for the unit’s own brand'}
+                    ? 'When the unit’s own brand has no card, look in the other five'
+                    : 'Only ever the unit’s own brand'}
                 </p>
               </div>
               <span className={`relative w-9 h-5 rounded-full shrink-0 transition-colors ${settings.specsAllBrands ? 'bg-sky-500' : 'bg-slate-200'}`}>

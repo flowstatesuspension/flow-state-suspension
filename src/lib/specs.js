@@ -121,15 +121,45 @@ const wordIn = (haystack, word) =>
  *
  * Returns an empty array for a card that is family-wide.
  */
+const familyParts = family => String(family || '').toLowerCase()
+  .split(/,|\band\b/)
+  .map(part => part.trim())
+  .filter(part => part.length > 1)
+
+/**
+ * Which of a family's models appear in some text, longest first and without
+ * double-counting.
+ *
+ * "Super Deluxe" contains the word "deluxe", but RockShox file Deluxe and
+ * Super Deluxe as two different shocks. So the longest name wins the span it
+ * occupies, and the shorter one does not also get to claim it.
+ */
+function namesFound(text, parts) {
+  let left = String(text || '').toLowerCase()
+  const found = []
+  for (const part of [...parts].sort((a, b) => b.length - a.length)) {
+    if (wordIn(left, part)) {
+      found.push(part)
+      left = left.replace(new RegExp(part, 'g'), ' ')
+    }
+  }
+  return found
+}
+
 function modelsNamedBy(card) {
-  const family = String(card.family || '').toLowerCase()
-  if (!family) return []
-  const name = String(card.name || '').toLowerCase()
-  return family
-    .split(/,|\band\b/)
-    .map(part => part.trim())
-    .filter(part => part.length > 1)
-    .filter(model => wordIn(name, model))
+  const parts = familyParts(card.family)
+  if (!parts.length) return []
+  return namesFound(card.name, parts)
+}
+
+// Fox put the chassis in the card's name — "36 FLOAT NA2", "38 FLOAT NA2" —
+// and a damper card names every size it fits, or none at all when it fits
+// the lot. A number is not a word: without this, a 36 answers with the 38.
+const SIZES = /(^|[^0-9a-z])(3[02468]|40)([^0-9a-z]|$)/g
+const sizesIn = text => {
+  const found = new Set()
+  for (const m of String(text || '').matchAll(SIZES)) found.add(m[2])
+  return found
 }
 
 /**
@@ -209,7 +239,19 @@ export function matchCards(specs, { brand, model, allBrands = false } = {}) {
   if (!specs?.cards) return []
   const key = brandKey(brand)
   const terms = tokenise(model)
-  let pool = key && !allBrands ? specs.cards.filter(c => c.brand === key) : specs.cards
+
+  const mine = key ? rank(specs.cards.filter(c => c.brand === key), brand, model, terms) : []
+  if (mine.length) return mine
+
+  // Other brands only when this one turned up nothing. A Fox 36 was answering
+  // with SR Suntour's Auron 36 and Manitou's Dorado 36 — different forks that
+  // happen to share a number, offered as if they were the one on the bench.
+  if (!key || allBrands) return rank(specs.cards, brand, model, terms)
+  return []
+}
+
+function rank(cards, brand, model, terms) {
+  let pool = cards
 
   // A Float X is a shock, and every Fox fork card has FLOAT in its name, so
   // without this a shock lookup answers with the 32, 34, 36 and 40. Only when
@@ -218,6 +260,31 @@ export function matchCards(specs, { brand, model, allBrands = false } = {}) {
   if (kind) {
     const sameKind = pool.filter(c => c.cat === kind)
     if (sameKind.length) pool = sameKind
+  }
+
+  // Narrow to the family the model actually belongs to, where the families
+  // are models: RockShox file Deluxe and Super Deluxe separately, and asking
+  // for a Super Deluxe was answering with both. The longest family name that
+  // the model mentions wins — "Super Deluxe" beats "Deluxe".
+  const families = [...new Set(pool.map(c => c.family).filter(Boolean))]
+  const hits = families
+    .map(family => ({ family, part: namesFound(model, familyParts(family))[0] }))
+    .filter(hit => hit.part)
+  if (hits.length) {
+    const longest = Math.max(...hits.map(h => h.part.length))
+    const keep = new Set(hits.filter(h => h.part.length === longest).map(h => h.family))
+    pool = pool.filter(c => keep.has(c.family))
+  }
+
+  // A 36 is not a 38. Where both the model and the card name a chassis size,
+  // they have to agree; a damper card that names no size fits them all, which
+  // is why this only bites when the card says.
+  const wanted = sizesIn(model)
+  if (wanted.size) {
+    pool = pool.filter(c => {
+      const theirs = sizesIn(c.name)
+      return !theirs.size || [...theirs].some(size => wanted.has(size))
+    })
   }
 
   const scored = pool.filter(card => cardCoversModel(card, terms)).map(card => {
