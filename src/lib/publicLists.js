@@ -14,6 +14,13 @@ const BRANDS_KEY = 'booking_brands'
 const MODELS_KEY = 'booking_models'
 const LISTS_KEY = 'workshop_lists'
 
+/**
+ * public_settings is a key/value table, and more than the booking lists live
+ * in it now. These two are the way in for anything else that has to follow
+ * the workshop from one device to the next.
+ */
+export { put as putShared, get as getShared }
+
 async function put(key, value) {
   const { error } = await supabase
     .from('public_settings')

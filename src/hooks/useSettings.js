@@ -1,5 +1,6 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { DEFAULT_BRANDS } from '../constants'
+import { publishSettings, fetchSettings, newerThan, SHARED_FIELDS } from '../lib/sharedSettings'
 
 const STORAGE_KEY = 'flowstate_settings'
 
@@ -60,16 +61,69 @@ function save(settings) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
 }
 
+const STAMP_KEY = 'flowstate_settings_at'
+const stampRead = () => localStorage.getItem(STAMP_KEY)
+const stampWrite = at => localStorage.setItem(STAMP_KEY, at)
+
 export function useSettings() {
   const [settings, setSettings] = useState(load)
+  const publishTimer = useRef(null)
 
   const updateSettings = useCallback((patch) => {
     setSettings(prev => {
       const next = { ...prev, ...patch }
       save(next)
+
+      // Only when something shared actually moved. The brand and model lists
+      // go through their own merge, and a change to those must not stamp this
+      // device as the newest or it starts overwriting the other one.
+      const touchedShared = SHARED_FIELDS.some(
+        k => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(prev[k]),
+      )
+      if (touchedShared) {
+        const at = new Date().toISOString()
+        stampWrite(at)
+        clearTimeout(publishTimer.current)
+        publishTimer.current = setTimeout(() => {
+          publishSettings(next).catch(() => { /* local still holds it */ })
+        }, 800)
+      }
       return next
     })
   }, [])
+
+  /**
+   * Catch up with whatever was set elsewhere.
+   *
+   * Runs once on load. If the shared copy is newer than this device's, adopt
+   * it; if this device is newer — or nothing has ever been published — send
+   * ours up. A device that has never been touched carries no stamp, so a
+   * fresh install or a reinstalled home-screen app takes the shared copy
+   * rather than publishing its defaults over it.
+   */
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const shared = await fetchSettings()
+        if (cancelled) return
+        const mine = stampRead()
+        if (shared && newerThan(shared.updatedAt, mine)) {
+          setSettings(prev => {
+            const next = { ...prev, ...shared.values }
+            save(next)
+            stampWrite(shared.updatedAt)
+            return next
+          })
+        } else if (mine) {
+          publishSettings(load()).catch(() => {})
+        }
+      } catch { /* offline: this device's own settings still work */ }
+    })()
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => () => clearTimeout(publishTimer.current), [])
 
   return { settings, updateSettings }
 }
