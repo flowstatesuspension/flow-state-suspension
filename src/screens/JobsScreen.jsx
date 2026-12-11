@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   startOfWeek, endOfWeek, startOfMonth, endOfMonth,
   format, parseISO, isWithinInterval, addDays,
@@ -8,7 +8,7 @@ import MonthCalendar from '../components/MonthCalendar'
 import DayView from '../components/DayView'
 import JobModal from '../components/JobModal'
 import SendItList from '../components/SendItList'
-import { isPostalJob } from '../lib/clickDrop'
+import { isPostalJob, statusesFor, awaitingDespatch } from '../lib/clickDrop'
 import JobSearch from '../components/JobSearch'
 
 function jobsInPeriod(jobs, calView, viewMode, dayAnchor, weekAnchor, monthAnchor) {
@@ -197,9 +197,25 @@ export default function JobsScreen({ jobs, customers, todos = [], bookingRequest
     ? visibleJobs(jobs, calView, viewMode, dayAnchor, weekAnchor, monthAnchor)
     : jobsInPeriod(jobs, calView, viewMode, dayAnchor, weekAnchor, monthAnchor)
 
-  // Parcels are counted across every job, not the period on screen: one
-  // posted a fortnight ago is still out there.
-  const postalCount = jobs.filter(isPostalJob).length
+  // Parcels still to go, counted across every job rather than the period on
+  // screen. Asked once on opening and held briefly, so switching tabs does
+  // not keep asking Royal Mail the same question.
+  const [despatchInfo, setDespatchInfo] = useState({})
+  const postalJobs = useMemo(() => jobs.filter(isPostalJob), [jobs])
+  const postalOrderIds = useMemo(
+    () => postalJobs.map(j => j.clickdrop_order_id).filter(Boolean).join(','),
+    [postalJobs])
+
+  useEffect(() => {
+    if (!postalOrderIds) { setDespatchInfo({}); return undefined }
+    let cancelled = false
+    statusesFor(postalOrderIds.split(',').map(Number))
+      .then(byId => { if (!cancelled) setDespatchInfo(byId) })
+      .catch(() => { /* the badge falls back to counting them all */ })
+    return () => { cancelled = true }
+  }, [postalOrderIds])
+
+  const postalCount = awaitingDespatch(postalJobs, despatchInfo).length
 
   const activeJobs   = periodJobs.filter(j => !allComplete(j) && !allOnHold(j))
   const completeJobs = viewMode === 'work' ? periodJobs.filter(allComplete) : []
@@ -305,7 +321,7 @@ export default function JobsScreen({ jobs, customers, todos = [], bookingRequest
               ))}
             </div>
 
-            {postalCount > 0 && (
+            {postalJobs.length > 0 && (
               <button onClick={() => setSendIt(true)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 text-slate-400 active:bg-white/20"
                 aria-label="Send It parcels">
@@ -313,7 +329,12 @@ export default function JobsScreen({ jobs, customers, todos = [], bookingRequest
                   <path strokeLinecap="round" strokeLinejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
                 </svg>
                 Send It
-                <span className="text-[10px] font-bold text-slate-300">{postalCount}</span>
+                {/* The number is what is still to go, so it disappears when
+                    everything has been posted — the list stays reachable for
+                    looking back at what has. */}
+                {postalCount > 0 && (
+                  <span className="text-[10px] font-bold text-slate-300">{postalCount}</span>
+                )}
               </button>
             )}
 

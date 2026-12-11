@@ -47,6 +47,39 @@ export const isPostalJob = job =>
 export const fetchOrderStatuses = orderIdentifiers =>
   call({ action: 'statuses', orderIdentifiers })
 
+/**
+ * The same lookup, shared and briefly remembered.
+ *
+ * The jobs screen wants it for the badge and the Send It list wants it for
+ * the rows, and they are usually opened seconds apart. One answer serves
+ * both rather than two calls against an allowance of five a second.
+ */
+let cache = { at: 0, key: '', byId: {} }
+const FRESH_FOR = 2 * 60 * 1000
+
+export async function statusesFor(orderIdentifiers, { force = false } = {}) {
+  const ids = [...new Set((orderIdentifiers || []).filter(Boolean))].sort()
+  if (!ids.length) return {}
+  const key = ids.join(',')
+  const usable = !force && cache.key === key && Date.now() - cache.at < FRESH_FOR
+  if (usable) return cache.byId
+
+  const { orders } = await fetchOrderStatuses(ids)
+  cache = { at: Date.now(), key, byId: Object.fromEntries((orders || []).map(o => [o.orderIdentifier, o])) }
+  return cache.byId
+}
+
+/**
+ * Still to be taken to the post office.
+ *
+ * A parcel with no order is obviously not gone; one with an order is gone
+ * when Royal Mail says it shipped. Until the statuses have been fetched
+ * nothing is known to be gone, so everything counts — better to show a job
+ * that has already left than to hide one that has not.
+ */
+export const awaitingDespatch = (jobs, byId = {}) =>
+  jobs.filter(j => isPostalJob(j) && !byId[j.clickdrop_order_id]?.shippedOn)
+
 
 /**
  * How far along a parcel is.

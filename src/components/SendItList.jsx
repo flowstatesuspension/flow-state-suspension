@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { format, parseISO } from 'date-fns'
-import { fetchOrderStatuses, postalStage, trackingUrl, isPostalJob } from '../lib/clickDrop'
+import { statusesFor, postalStage, trackingUrl, isPostalJob } from '../lib/clickDrop'
 
 const TONE = {
   green: 'bg-green-50 text-green-700 border-green-200',
@@ -33,13 +33,14 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
     () => postal.map(j => j.clickdrop_order_id).filter(Boolean),
     [postal])
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async ({ force = false } = {}) => {
     if (!ids.length) return
     setLoading(true)
     setError(null)
     try {
-      const { orders } = await fetchOrderStatuses(ids)
-      setInfo(Object.fromEntries((orders || []).map(o => [o.orderIdentifier, o])))
+      // Opening the list reuses whatever the jobs badge just fetched; the
+      // Refresh button insists on a fresh answer.
+      setInfo(await statusesFor(ids, { force }))
       setCheckedAt(new Date())
     } catch (e) {
       setError(e.message)
@@ -64,7 +65,7 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            <button onClick={refresh} disabled={loading || !ids.length}
+            <button onClick={() => refresh({ force: true })} disabled={loading || !ids.length}
               className="text-sm font-medium text-slate-300 disabled:opacity-40">
               {loading ? 'Checking…' : 'Refresh'}
             </button>
