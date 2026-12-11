@@ -1,6 +1,8 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { loadSpecs, matchCards, searchCards, searchCodes, cardsForCode, flagsFor, brandKey,
-         brandList, cardsIn } from '../lib/specs'
+         brandList, cardsIn, applyOrder, orderKey } from '../lib/specs'
+import { useDragReorder } from '../hooks/useDragReorder'
+import { useSettings } from '../hooks/useSettings'
 
 const LOCTITE = { blue: 'bg-blue-50 text-blue-700 border-blue-200', red: 'bg-red-50 text-red-700 border-red-200',
                   green: 'bg-green-50 text-green-700 border-green-200', purple: 'bg-purple-50 text-purple-700 border-purple-200' }
@@ -143,6 +145,9 @@ export default function SpecSheet({ unit, settings, onClose }) {
   // Browsing the whole catalogue, rather than what this job points at.
   // null = not browsing; { brand: null } = picking a brand; { brand, cat } = a list.
   const [browse, setBrowse] = useState(null)
+  const [moving, setMoving] = useState(false)
+  const listRef = useRef(null)
+  const { settings: live, updateSettings } = useSettings()
 
   const units = settings?.torqueUnits || 'both'
 
@@ -163,9 +168,31 @@ export default function SpecSheet({ unit, settings, onClose }) {
     const fromQuery = typed ? searchCodes(specs, typed, allBrands ? null : brand) : []
     return fromQuery.length ? fromQuery : (typed ? [] : cardsForCode(specs, brand, unit?.serial_number))
   }, [specs, brand, unit?.serial_number, typed, allBrands])
+  const key = orderKey(brand, model)
+  const savedOrder = live?.specOrder?.[key]
   const matched = useMemo(
-    () => (specs ? matchCards(specs, { brand, model, allBrands: allBrands || settings?.specsAllBrands }) : []),
-    [specs, brand, model, allBrands, settings?.specsAllBrands])
+    () => (specs
+      ? applyOrder(matchCards(specs, { brand, model, allBrands: allBrands || settings?.specsAllBrands }), savedOrder)
+      : []),
+    [specs, brand, model, allBrands, settings?.specsAllBrands, savedOrder])
+
+  /** Remember this list exactly as it now reads. */
+  const saveOrder = useCallback((from, to) => {
+    const next = [...matched]
+    next.splice(to, 0, next.splice(from, 1)[0])
+    updateSettings({ specOrder: { ...(live?.specOrder || {}), [key]: next.map(c => c.id) } })
+  }, [matched, live?.specOrder, key, updateSettings])
+
+  const forgetOrder = useCallback(() => {
+    const rest = { ...(live?.specOrder || {}) }
+    delete rest[key]
+    updateSettings({ specOrder: rest })
+    setMoving(false)
+  }, [live?.specOrder, key, updateSettings])
+
+  const { handleProps, rowStyle, isDragging } = useDragReorder({
+    containerRef: listRef, onReorder: saveOrder, enabled: moving,
+  })
   const found = useMemo(
     () => (specs && typed ? searchCards(specs, typed, { brand: allBrands ? null : brandKey(brand) }) : null),
     [specs, typed, brand, allBrands])
@@ -197,7 +224,13 @@ export default function SpecSheet({ unit, settings, onClose }) {
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            {!open && (
+            {!open && !browse && !typed && matched.length > 1 && (
+              <button onClick={() => setMoving(m => !m)}
+                className={`text-sm font-medium ${moving ? 'text-amber-300' : 'text-slate-300'}`}>
+                {moving ? 'Done moving' : 'Move'}
+              </button>
+            )}
+            {!open && !moving && (
               <button
                 onClick={() => { setBrowse(browse ? null : { brand: null, cat: null }); setQuery('') }}
                 className={`text-sm font-medium ${browse ? 'text-slate-300' : 'text-sky-300'}`}>
@@ -342,19 +375,43 @@ export default function SpecSheet({ unit, settings, onClose }) {
                   /* Best match first, not grouped: a fork wants its damper and
                      its air spring at the top, and sorting into families buried
                      them under headings that then repeated down the page. */
-                  <div className="space-y-1.5">
-                    {list.filter(c => !codeIds.has(c.id)).map(card => (
-                      <button key={card.id} onClick={() => setOpen(card)}
-                        className="w-full text-left bg-white rounded-xl border border-slate-200 px-3 py-2.5 active:bg-slate-100">
-                        <div className="flex items-baseline gap-2">
-                          <p className="flex-1 text-[13px] font-semibold text-slate-900 leading-tight">{card.name}</p>
-                          {card.years && <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">{card.years}</span>}
-                        </div>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {specs.brands?.[card.brand]?.name || card.brand} · {card.family}
+                  <div ref={listRef} className="space-y-1.5">
+                    {moving && (
+                      <div className="flex items-center gap-2 px-0.5 pb-0.5">
+                        <p className="flex-1 text-[10px] text-amber-700">
+                          Drag the cards into the order you want them for {[brand, model].filter(Boolean).join(' ')}.
                         </p>
-                        {card.meta && <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{card.meta}</p>}
-                      </button>
+                        {savedOrder && (
+                          <button onClick={forgetOrder} className="text-[10px] font-semibold text-slate-400 active:text-slate-600">
+                            Back to dates
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {(moving ? matched : list.filter(c => !codeIds.has(c.id))).map((card, i) => (
+                      <div key={card.id} data-reorder-row
+                        style={moving ? rowStyle(i) : undefined}
+                        className="flex items-stretch gap-1.5">
+                        {moving && (
+                          <button {...handleProps(i)} aria-label={`Move ${card.name}`}
+                            className="shrink-0 w-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 touch-none active:bg-slate-100">
+                            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2}>
+                              <path strokeLinecap="round" d="M4 9h16M4 15h16" />
+                            </svg>
+                          </button>
+                        )}
+                        <button onClick={() => !moving && !isDragging && setOpen(card)}
+                          className="flex-1 min-w-0 text-left bg-white rounded-xl border border-slate-200 px-3 py-2.5 active:bg-slate-100">
+                          <div className="flex items-baseline gap-2">
+                            <p className="flex-1 text-[13px] font-semibold text-slate-900 leading-tight">{card.name}</p>
+                            {card.years && <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">{card.years}</span>}
+                          </div>
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            {specs.brands?.[card.brand]?.name || card.brand} · {card.family}
+                          </p>
+                          {card.meta && <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{card.meta}</p>}
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}

@@ -65,14 +65,40 @@ const STAMP_KEY = 'flowstate_settings_at'
 const stampRead = () => localStorage.getItem(STAMP_KEY)
 const stampWrite = at => localStorage.setItem(STAMP_KEY, at)
 
+/**
+ * One copy, however many components ask for it.
+ *
+ * Every useSettings() used to hold its own state loaded at mount, so a write
+ * from one screen was invisible to another — and worse, that other screen's
+ * next write would send its stale copy back over the top. The spec sheet
+ * saving a card order while the settings screen was open was exactly that.
+ */
+let current = null
+let hydrated = false
+const listeners = new Set()
+
+function setAll(next) {
+  current = next
+  save(next)
+  for (const listener of listeners) listener(next)
+}
+
 export function useSettings() {
-  const [settings, setSettings] = useState(load)
+  if (current === null) current = load()
+  const [settings, setSettings] = useState(current)
   const publishTimer = useRef(null)
 
+  useEffect(() => {
+    listeners.add(setSettings)
+    setSettings(current)
+    return () => { listeners.delete(setSettings) }
+  }, [])
+
   const updateSettings = useCallback((patch) => {
-    setSettings(prev => {
+    {
+      const prev = current
       const next = { ...prev, ...patch }
-      save(next)
+      setAll(next)
 
       // Only when something shared actually moved. The brand and model lists
       // go through their own merge, and a change to those must not stamp this
@@ -85,11 +111,10 @@ export function useSettings() {
         stampWrite(at)
         clearTimeout(publishTimer.current)
         publishTimer.current = setTimeout(() => {
-          publishSettings(next).catch(() => { /* local still holds it */ })
+          publishSettings(current).catch(() => { /* local still holds it */ })
         }, 800)
       }
-      return next
-    })
+    }
   }, [])
 
   /**
@@ -102,6 +127,9 @@ export function useSettings() {
    * rather than publishing its defaults over it.
    */
   useEffect(() => {
+    // Once per app, not once per component asking for settings.
+    if (hydrated) return undefined
+    hydrated = true
     let cancelled = false
     ;(async () => {
       try {
@@ -109,14 +137,10 @@ export function useSettings() {
         if (cancelled) return
         const mine = stampRead()
         if (shared && newerThan(shared.updatedAt, mine)) {
-          setSettings(prev => {
-            const next = { ...prev, ...shared.values }
-            save(next)
-            stampWrite(shared.updatedAt)
-            return next
-          })
+          setAll({ ...current, ...shared.values })
+          stampWrite(shared.updatedAt)
         } else if (mine) {
-          publishSettings(load()).catch(() => {})
+          publishSettings(current).catch(() => {})
         }
       } catch { /* offline: this device's own settings still work */ }
     })()

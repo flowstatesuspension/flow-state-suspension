@@ -25,6 +25,8 @@ export const SHARED_FIELDS = [
   'postalFork', 'postalShock', 'postalServiceCode',
   'torqueUnits', 'specsAllBrands',
   'statusLabels',
+  // The order you dragged the spec cards into, per lookup.
+  'specOrder',
 ]
 
 const only = settings => Object.fromEntries(

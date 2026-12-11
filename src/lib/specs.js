@@ -343,6 +343,30 @@ function rank(cards, brand, model, terms) {
     .map(s => s.card)
 }
 
+/**
+ * A key for one lookup's saved order.
+ *
+ * Brand and model, because that is what you were looking at when you dragged
+ * them: the order you set for a Fox 36 is the order you get for a Fox 36.
+ */
+export const orderKey = (brand, model) =>
+  `${brandKey(brand) || String(brand || '').toLowerCase().trim()}|${String(model || '').toLowerCase().trim()}`
+
+/**
+ * Put the cards in the order they were dragged into.
+ *
+ * Anything not in the saved order keeps its computed place, after the cards
+ * that are — a card added to the catalogue later appears at the end rather
+ * than vanishing or jumping to the top.
+ */
+export function applyOrder(cards, ids) {
+  if (!Array.isArray(ids) || !ids.length) return cards
+  const rank = new Map(ids.map((id, i) => [id, i]))
+  const known = cards.filter(c => rank.has(c.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id))
+  const rest = cards.filter(c => !rank.has(c.id))
+  return [...known, ...rest]
+}
+
 /** Brands that have cards, for browsing the lot. */
 export function brandList(specs) {
   if (!specs?.cards) return []
