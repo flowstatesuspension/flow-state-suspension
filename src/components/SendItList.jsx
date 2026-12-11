@@ -12,8 +12,9 @@ const TONE = {
 /**
  * Every parcel on the go, and how far along it is.
  *
- * Royal Mail's own tracking words once the parcel is moving — the same ones
- * the Click & Drop portal shows — and the order's progress before that.
+ * How far the order has got — made, label printed, gone. Click & Drop will
+ * not say where the parcel is, so the tracking number is a link out to Royal
+ * Mail for that.
  */
 export default function SendItList({ jobs, onOpenJob, onClose }) {
   const postal = useMemo(
@@ -27,8 +28,6 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [checkedAt, setCheckedAt] = useState(null)
-  const [showRaw, setShowRaw] = useState(false)
-  const [probe, setProbe] = useState(null)
 
   const ids = useMemo(
     () => postal.map(j => j.clickdrop_order_id).filter(Boolean),
@@ -39,9 +38,8 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
     setLoading(true)
     setError(null)
     try {
-      const { orders, fullProbe } = await fetchOrderStatuses(ids, { probeFull: showRaw })
+      const { orders } = await fetchOrderStatuses(ids)
       setInfo(Object.fromEntries((orders || []).map(o => [o.orderIdentifier, o])))
-      setProbe(fullProbe || null)
       setCheckedAt(new Date())
     } catch (e) {
       setError(e.message)
@@ -102,9 +100,9 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${TONE[stage.tone]}`}>
                       {stage.label}
                     </span>
-                    {order?.trackingUpdatedOn ? (
+                    {order?.shippedOn ? (
                       <span className="text-[10px] text-slate-400">
-                        {format(parseISO(order.trackingUpdatedOn), 'd MMM HH:mm')}
+                        {format(parseISO(order.shippedOn), 'd MMM HH:mm')}
                       </span>
                     ) : job.clickdrop_sent_at ? (
                       <span className="text-[10px] text-slate-400">
@@ -124,29 +122,10 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
           })}
 
           {checkedAt && (
-            <div className="pt-2">
-              <p className="text-[10px] text-slate-400 text-center leading-relaxed">
-                Checked {format(checkedAt, 'HH:mm')}. Royal Mail update this as the parcel moves;
-                tap a tracking number for the full history.
-              </p>
-              <button type="button" onClick={() => setShowRaw(v => !v)}
-                className="w-full text-[10px] text-slate-400 underline mt-1 active:text-slate-600">
-                {showRaw ? 'Hide' : 'What Royal Mail sent'}
-              </button>
-              {showRaw && (
-                <pre className="mt-1.5 p-2 rounded-lg bg-slate-900 text-slate-200 text-[9px] leading-snug overflow-x-auto">
-{Object.values(info).map(o => [
-  `order ${o.orderIdentifier}`,
-  `  orderStatus        ${JSON.stringify(o.orderStatus)}`,
-  `  trackingStatus     ${JSON.stringify(o.trackingStatus)}`,
-  `  shippedOn          ${JSON.stringify(o.shippedOn)}`,
-  `  shippingDetails    ${JSON.stringify(o.shippingDetails)}`,
-  `  every field sent   ${JSON.stringify(o.fields)}`,
-].join('\n')).join('\n\n') || 'nothing'}
-{probe ? `\n\n/full probe: ${JSON.stringify(probe, null, 1)}` : '\n\n/full probe: tap Refresh with this open'}
-                </pre>
-              )}
-            </div>
+            <p className="text-[10px] text-slate-400 text-center pt-2 leading-relaxed">
+              Checked {format(checkedAt, 'HH:mm')}. This is how far the order has got — Click &amp; Drop
+              will not say where the parcel is. Tap a tracking number for that.
+            </p>
           )}
         </div>
       </div>

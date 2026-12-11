@@ -224,8 +224,7 @@ export default async function handler(req, res) {
       if (!info) return res.status(404).json({ error: 'Click & Drop has no order with that number.' })
       return res.status(200).json({
         orderIdentifier: info.orderIdentifier,
-        trackingNumber: info.trackingNumber ?? info.shippingDetails?.trackingNumber ?? null,
-        trackingStatus: info.shippingDetails?.shippingTrackingStatus ?? null,
+        trackingNumber: info.trackingNumber ?? null,
         printedOn: info.printedOn ?? null,
         shippedOn: info.shippedOn ?? null,
         manifestedOn: info.manifestedOn ?? null,
@@ -241,22 +240,6 @@ export default async function handler(req, res) {
       // The endpoint takes up to 100 identifiers separated by semicolons, so
       // a whole screen of parcels costs one call rather than one each — and
       // Royal Mail allow five calls a second.
-      // One-off probe: /orders/{id}/full is documented as ChannelShipper only
-      // and is the response that carries orderStatus and shippingDetails. If
-      // it answers for this account, delivery status is reachable; if it
-      // refuses, it is not, and we stop looking.
-      let fullProbe = null
-      if (body.probeFull) {
-        try {
-          const probe = await royalMail(`/orders/${ids[0]}/full`)
-          const one = Array.isArray(probe) ? probe[0] : probe
-          fullProbe = { ok: true, keys: Object.keys(one || {}), orderStatus: one?.orderStatus ?? null,
-                        shippingTrackingStatus: one?.shippingDetails?.shippingTrackingStatus ?? null }
-        } catch (e) {
-          fullProbe = { ok: false, error: String(e.message).slice(0, 160) }
-        }
-      }
-
       const orders = []
       for (let i = 0; i < ids.length; i += 100) {
         const batch = ids.slice(i, i + 100)
@@ -264,30 +247,20 @@ export default async function handler(req, res) {
         for (const info of (Array.isArray(data) ? data : [data]).filter(Boolean)) {
           orders.push({
             orderIdentifier: info.orderIdentifier,
-            orderStatus: info.orderStatus ?? null,
-            // Where the parcel actually is — the same words the portal shows
-            // along the top of an order. Nested under shippingDetails, which
-            // is why it is easy to miss.
-            trackingStatus: info.shippingDetails?.shippingTrackingStatus ?? null,
-            trackingUpdatedOn: info.shippingDetails?.shippingUpdateSuccessDate ?? null,
-            trackingNumber: info.trackingNumber ?? info.shippingDetails?.trackingNumber ?? null,
+            // All this endpoint returns on a pay-as-you-go account, checked
+            // against live orders: orderIdentifier, orderReference, createdOn,
+            // orderDate, printedOn, shippedOn, trackingNumber, packages. No
+            // status of any kind. The response that carries orderStatus and
+            // shippingTrackingStatus is /orders/{id}/full, and that answers
+            // 403 here because it is ChannelShipper only.
             createdOn: info.createdOn ?? null,
-            postageAppliedOn: info.postageAppliedOn ?? null,
             printedOn: info.printedOn ?? null,
-            manifestedOn: info.manifestedOn ?? null,
             shippedOn: info.shippedOn ?? null,
-            despatchedByOtherCourierOn: info.despatchedByOtherCourierOn ?? null,
-            // Everything Click & Drop says about the shipping, so the app can
-            // show what actually arrives rather than me guessing which field
-            // carries the delivery state. No names or addresses in here.
-            shippingDetails: info.shippingDetails ?? null,
-            // Every field this endpoint actually returns, so there is no
-            // third guess about which one holds the delivery state.
-            fields: Object.keys(info),
+            trackingNumber: info.trackingNumber ?? null,
           })
         }
       }
-      return res.status(200).json({ orders, fullProbe })
+      return res.status(200).json({ orders })
     }
 
     // ── Mark an order despatched once it is in the post ─────────────────────

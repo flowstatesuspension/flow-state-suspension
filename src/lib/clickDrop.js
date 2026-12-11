@@ -44,48 +44,31 @@ export const isPostalJob = job =>
   !job?.archived && (job?.delivery_method === 'post' || job?.delivery_method === 'postal')
 
 /** Every order's state in one call, for the Send It list. */
-export const fetchOrderStatuses = (orderIdentifiers, { probeFull = false } = {}) =>
-  call({ action: 'statuses', orderIdentifiers, probeFull })
+export const fetchOrderStatuses = orderIdentifiers =>
+  call({ action: 'statuses', orderIdentifiers })
 
-/**
- * The tone for a tracking status Royal Mail did not enumerate.
- *
- * The spec types shippingTrackingStatus as a plain string with no list of
- * values, so matching on words is the honest approach: show whatever it says
- * and colour what can be recognised.
- */
-function trackingTone(status) {
-  const s = status.toLowerCase()
-  // Checked first: an attempted delivery contains the word "delivery" but is
-  // the opposite of good news — nobody in, and it goes back unless acted on.
-  if (/attempt|problem|delay|fail|return|refus|unable|held|retention/.test(s)) return 'amber'
-  if (/deliver(ed)?\b/.test(s) && !/ready|out for/.test(s)) return 'green'
-  if (/ready for delivery|out for delivery/.test(s)) return 'sky'
-  if (/transit|accepted|received|collected|despatch/.test(s)) return 'sky'
-  return 'slate'
-}
 
 /**
  * How far along a parcel is.
  *
- * Royal Mail's own words when they have them — shippingDetails carries the
- * tracking status that the Click & Drop portal shows along the top of an
- * order, "In Transit" through "Delivered". Until the parcel is moving there
- * is nothing to report but the order's own life, so that is the fallback,
- * read newest-event-first because those dates accumulate rather than replace
+ * Only as far as the order's own life, because that is all Click & Drop will
+ * say. Checked against live orders: the endpoint returns orderIdentifier,
+ * orderReference, createdOn, orderDate, printedOn, shippedOn, trackingNumber
+ * and packages — no status field at all. The richer response that carries
+ * orderStatus and a tracking status is /orders/{id}/full, which answers 403
+ * on a pay-as-you-go account.
+ *
+ * So where the parcel actually is lives behind the tracking number, and the
+ * tracking number is a link out rather than something we can read.
+ *
+ * Newest event first, because those dates accumulate rather than replace
  * each other.
  */
 export function postalStage(job, info) {
   if (!job?.clickdrop_order_id) return { key: 'none', label: 'Not sent', tone: 'slate' }
   if (!info) return { key: 'unknown', label: 'Order ' + job.clickdrop_order_id, tone: 'slate' }
-
-  const tracked = String(info.trackingStatus || '').trim()
-  if (tracked) return { key: 'tracked', label: tracked, tone: trackingTone(tracked) }
-
-  if (info.shippedOn || info.despatchedByOtherCourierOn) return { key: 'gone', label: 'Despatched', tone: 'green' }
-  if (info.manifestedOn) return { key: 'manifested', label: 'Manifested', tone: 'sky' }
+  if (info.shippedOn) return { key: 'gone', label: 'Despatched', tone: 'green' }
   if (info.printedOn) return { key: 'printed', label: 'Label printed', tone: 'sky' }
-  if (info.postageAppliedOn) return { key: 'paid', label: 'Postage bought', tone: 'sky' }
   return { key: 'made', label: 'Waiting for postage', tone: 'amber' }
 }
 
