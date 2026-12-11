@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { normaliseSpecs } from './specsImport'
+import { guessKind } from './unitKind'
 
 /**
  * Workshop spec cards: torques, oils and IFP figures per component.
@@ -100,7 +101,9 @@ const tokenise = s => String(s || '')
   .toLowerCase()
   .replace(/[^a-z0-9.]+/g, ' ')
   .split(' ')
-  .filter(t => t.length > 1 || /\d/.test(t))
+  // Single characters count. "X" is the whole difference between a FLOAT and
+  // a FLOAT X, and dropping it left the exact card ranked below its cousins.
+  .filter(t => t.length > 0)
 
 const codeText = v => String(v || '').toUpperCase().replace(/\s+/g, '')
 
@@ -206,7 +209,16 @@ export function matchCards(specs, { brand, model, allBrands = false } = {}) {
   if (!specs?.cards) return []
   const key = brandKey(brand)
   const terms = tokenise(model)
-  const pool = key && !allBrands ? specs.cards.filter(c => c.brand === key) : specs.cards
+  let pool = key && !allBrands ? specs.cards.filter(c => c.brand === key) : specs.cards
+
+  // A Float X is a shock, and every Fox fork card has FLOAT in its name, so
+  // without this a shock lookup answers with the 32, 34, 36 and 40. Only when
+  // the name actually says which it is: a guess here hides the right card.
+  const kind = guessKind(`${brand || ''} ${model || ''}`)
+  if (kind) {
+    const sameKind = pool.filter(c => c.cat === kind)
+    if (sameKind.length) pool = sameKind
+  }
 
   const scored = pool.filter(card => cardCoversModel(card, terms)).map(card => {
     const name = card.name.toLowerCase()

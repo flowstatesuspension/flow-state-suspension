@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { SHOCK_HINTS, FORK_HINTS } from './unitKind'
 
 /**
  * Client side of the Click & Drop integration. Every call goes through our own
@@ -95,8 +96,6 @@ export function parseUKAddress(raw) {
  * the larger box — paying for space you did not need is a worse day than a
  * Royal Mail surcharge for a parcel that did not fit.
  */
-const SHOCK_HINTS = /(shock|dpx|dps|dhx|float\s*x|\bx2\b|super\s*deluxe|\bdeluxe\b|vivid|monarch|kage|\bttx\b|air\s*can|inline)/i
-const FORK_HINTS = /(fork|\b3[2468]\b|\b40\b|pike|lyrik|zeb|yari|revelation|\bsid\b|boxxer|mezzer|mastodon|helm|ribbon|durolux|\bz1\b|\bz2\b)/i
 
 /**
  * A "Postage / Royal Mail" line is on the job to capture what the customer is
