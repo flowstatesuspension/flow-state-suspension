@@ -261,6 +261,10 @@ export default async function handler(req, res) {
             manifestedOn: info.manifestedOn ?? null,
             shippedOn: info.shippedOn ?? null,
             despatchedByOtherCourierOn: info.despatchedByOtherCourierOn ?? null,
+            // Everything Click & Drop says about the shipping, so the app can
+            // show what actually arrives rather than me guessing which field
+            // carries the delivery state. No names or addresses in here.
+            shippingDetails: info.shippingDetails ?? null,
           })
         }
       }

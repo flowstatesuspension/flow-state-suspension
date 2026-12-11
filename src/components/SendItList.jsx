@@ -27,6 +27,7 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [checkedAt, setCheckedAt] = useState(null)
+  const [showRaw, setShowRaw] = useState(false)
 
   const ids = useMemo(
     () => postal.map(j => j.clickdrop_order_id).filter(Boolean),
@@ -121,10 +122,27 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
           })}
 
           {checkedAt && (
-            <p className="text-[10px] text-slate-400 text-center pt-2 leading-relaxed">
-              Checked {format(checkedAt, 'HH:mm')}. Royal Mail update this as the parcel moves;
-              tap a tracking number for the full history.
-            </p>
+            <div className="pt-2">
+              <p className="text-[10px] text-slate-400 text-center leading-relaxed">
+                Checked {format(checkedAt, 'HH:mm')}. Royal Mail update this as the parcel moves;
+                tap a tracking number for the full history.
+              </p>
+              <button type="button" onClick={() => setShowRaw(v => !v)}
+                className="w-full text-[10px] text-slate-400 underline mt-1 active:text-slate-600">
+                {showRaw ? 'Hide' : 'What Royal Mail sent'}
+              </button>
+              {showRaw && (
+                <pre className="mt-1.5 p-2 rounded-lg bg-slate-900 text-slate-200 text-[9px] leading-snug overflow-x-auto">
+{Object.values(info).map(o => [
+  `order ${o.orderIdentifier}`,
+  `  orderStatus        ${JSON.stringify(o.orderStatus)}`,
+  `  trackingStatus     ${JSON.stringify(o.trackingStatus)}`,
+  `  shippedOn          ${JSON.stringify(o.shippedOn)}`,
+  `  shippingDetails    ${JSON.stringify(o.shippingDetails)}`,
+].join('\n')).join('\n\n') || 'nothing'}
+                </pre>
+              )}
+            </div>
           )}
         </div>
       </div>
