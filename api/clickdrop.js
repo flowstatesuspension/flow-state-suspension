@@ -241,6 +241,22 @@ export default async function handler(req, res) {
       // The endpoint takes up to 100 identifiers separated by semicolons, so
       // a whole screen of parcels costs one call rather than one each — and
       // Royal Mail allow five calls a second.
+      // One-off probe: /orders/{id}/full is documented as ChannelShipper only
+      // and is the response that carries orderStatus and shippingDetails. If
+      // it answers for this account, delivery status is reachable; if it
+      // refuses, it is not, and we stop looking.
+      let fullProbe = null
+      if (body.probeFull) {
+        try {
+          const probe = await royalMail(`/orders/${ids[0]}/full`)
+          const one = Array.isArray(probe) ? probe[0] : probe
+          fullProbe = { ok: true, keys: Object.keys(one || {}), orderStatus: one?.orderStatus ?? null,
+                        shippingTrackingStatus: one?.shippingDetails?.shippingTrackingStatus ?? null }
+        } catch (e) {
+          fullProbe = { ok: false, error: String(e.message).slice(0, 160) }
+        }
+      }
+
       const orders = []
       for (let i = 0; i < ids.length; i += 100) {
         const batch = ids.slice(i, i + 100)
@@ -265,10 +281,13 @@ export default async function handler(req, res) {
             // show what actually arrives rather than me guessing which field
             // carries the delivery state. No names or addresses in here.
             shippingDetails: info.shippingDetails ?? null,
+            // Every field this endpoint actually returns, so there is no
+            // third guess about which one holds the delivery state.
+            fields: Object.keys(info),
           })
         }
       }
-      return res.status(200).json({ orders })
+      return res.status(200).json({ orders, fullProbe })
     }
 
     // ── Mark an order despatched once it is in the post ─────────────────────

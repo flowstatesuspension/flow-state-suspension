@@ -28,6 +28,7 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
   const [error, setError] = useState(null)
   const [checkedAt, setCheckedAt] = useState(null)
   const [showRaw, setShowRaw] = useState(false)
+  const [probe, setProbe] = useState(null)
 
   const ids = useMemo(
     () => postal.map(j => j.clickdrop_order_id).filter(Boolean),
@@ -38,8 +39,9 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
     setLoading(true)
     setError(null)
     try {
-      const { orders } = await fetchOrderStatuses(ids)
+      const { orders, fullProbe } = await fetchOrderStatuses(ids, { probeFull: showRaw })
       setInfo(Object.fromEntries((orders || []).map(o => [o.orderIdentifier, o])))
+      setProbe(fullProbe || null)
       setCheckedAt(new Date())
     } catch (e) {
       setError(e.message)
@@ -139,7 +141,9 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
   `  trackingStatus     ${JSON.stringify(o.trackingStatus)}`,
   `  shippedOn          ${JSON.stringify(o.shippedOn)}`,
   `  shippingDetails    ${JSON.stringify(o.shippingDetails)}`,
+  `  every field sent   ${JSON.stringify(o.fields)}`,
 ].join('\n')).join('\n\n') || 'nothing'}
+{probe ? `\n\n/full probe: ${JSON.stringify(probe, null, 1)}` : '\n\n/full probe: tap Refresh with this open'}
                 </pre>
               )}
             </div>

@@ -44,8 +44,8 @@ export const isPostalJob = job =>
   !job?.archived && (job?.delivery_method === 'post' || job?.delivery_method === 'postal')
 
 /** Every order's state in one call, for the Send It list. */
-export const fetchOrderStatuses = orderIdentifiers =>
-  call({ action: 'statuses', orderIdentifiers })
+export const fetchOrderStatuses = (orderIdentifiers, { probeFull = false } = {}) =>
+  call({ action: 'statuses', orderIdentifiers, probeFull })
 
 /**
  * The tone for a tracking status Royal Mail did not enumerate.
