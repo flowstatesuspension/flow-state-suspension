@@ -312,12 +312,20 @@ function rank(cards, brand, model, terms) {
     // however recent it is.
     const specific = modelsNamedBy(card).length > 0
 
-    return { card, score, specific }
+    // Flight Attendant is the electronic one, and most of what comes in is
+    // not. It names its model — "Super Deluxe Ultimate Flight Attendant" —
+    // so being specific would otherwise put it near the top. Bottom of the
+    // list on every lookup, fork or shock; searching for it by name still
+    // finds it.
+    const flightAttendant = /flight attendant/i.test(card.name)
+
+    return { card, score, specific, flightAttendant }
   })
 
   return scored
     .filter(s => s.score > 0)
     .sort((a, b) =>
+      (a.flightAttendant ? 1 : 0) - (b.flightAttendant ? 1 : 0) ||
       (b.specific ? 1 : 0) - (a.specific ? 1 : 0) ||
       b.score - a.score ||
       (b.card.to ?? 0) - (a.card.to ?? 0) ||
@@ -359,8 +367,14 @@ export function searchCards(specs, query, { brand = null } = {}) {
   // A model code is not words — it is matched against the code table instead,
   // and dragging its fragments through this would return noise.
   if (/^[a-z]{2}-/i.test(query.trim())) return []
-  const pool = (brand ? specs.cards.filter(c => c.brand === brand) : specs.cards)
-    .filter(card => cardCoversModel(card, terms))
+  const within = brand ? specs.cards.filter(c => c.brand === brand) : specs.cards
+
+  // Keep a search for "zeb" off the Pike DJ card — but only when the words
+  // typed are a model. Searching for a part, a damper or "flight attendant"
+  // must reach every card that mentions it, whatever model it belongs to.
+  const namesAModel = within.some(c => namesFound(query, familyParts(c.family)).length)
+  const pool = namesAModel ? within.filter(card => cardCoversModel(card, terms)) : within
+
   return pool
     .map(card => {
       const hay = `${card.name} ${card.family || ''} ${card.search || ''}`.toLowerCase()
