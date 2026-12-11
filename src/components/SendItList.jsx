@@ -12,9 +12,8 @@ const TONE = {
 /**
  * Every parcel on the go, and how far along it is.
  *
- * The status is the Click & Drop order's own, not the parcel's whereabouts —
- * their API has no endpoint for that. The tracking number is a link out to
- * Royal Mail for where it actually is.
+ * Royal Mail's own tracking words once the parcel is moving — the same ones
+ * the Click & Drop portal shows — and the order's progress before that.
  */
 export default function SendItList({ jobs, onOpenJob, onClose }) {
   const postal = useMemo(
@@ -100,11 +99,15 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${TONE[stage.tone]}`}>
                       {stage.label}
                     </span>
-                    {job.clickdrop_sent_at && (
+                    {order?.trackingUpdatedOn ? (
+                      <span className="text-[10px] text-slate-400">
+                        {format(parseISO(order.trackingUpdatedOn), 'd MMM HH:mm')}
+                      </span>
+                    ) : job.clickdrop_sent_at ? (
                       <span className="text-[10px] text-slate-400">
                         sent {format(parseISO(job.clickdrop_sent_at), 'd MMM')}
                       </span>
-                    )}
+                    ) : null}
                   </div>
                 </button>
                 {tracking && (
@@ -119,8 +122,8 @@ export default function SendItList({ jobs, onOpenJob, onClose }) {
 
           {checkedAt && (
             <p className="text-[10px] text-slate-400 text-center pt-2 leading-relaxed">
-              Checked {format(checkedAt, 'HH:mm')}. Click &amp; Drop reports the order, not where the
-              parcel is — tap a tracking number for that.
+              Checked {format(checkedAt, 'HH:mm')}. Royal Mail update this as the parcel moves;
+              tap a tracking number for the full history.
             </p>
           )}
         </div>

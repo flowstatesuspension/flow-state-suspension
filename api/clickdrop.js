@@ -224,7 +224,8 @@ export default async function handler(req, res) {
       if (!info) return res.status(404).json({ error: 'Click & Drop has no order with that number.' })
       return res.status(200).json({
         orderIdentifier: info.orderIdentifier,
-        trackingNumber: info.trackingNumber ?? null,
+        trackingNumber: info.trackingNumber ?? info.shippingDetails?.trackingNumber ?? null,
+        trackingStatus: info.shippingDetails?.shippingTrackingStatus ?? null,
         printedOn: info.printedOn ?? null,
         shippedOn: info.shippedOn ?? null,
         manifestedOn: info.manifestedOn ?? null,
@@ -248,7 +249,12 @@ export default async function handler(req, res) {
           orders.push({
             orderIdentifier: info.orderIdentifier,
             orderStatus: info.orderStatus ?? null,
-            trackingNumber: info.trackingNumber ?? null,
+            // Where the parcel actually is — the same words the portal shows
+            // along the top of an order. Nested under shippingDetails, which
+            // is why it is easy to miss.
+            trackingStatus: info.shippingDetails?.shippingTrackingStatus ?? null,
+            trackingUpdatedOn: info.shippingDetails?.shippingUpdateSuccessDate ?? null,
+            trackingNumber: info.trackingNumber ?? info.shippingDetails?.trackingNumber ?? null,
             createdOn: info.createdOn ?? null,
             postageAppliedOn: info.postageAppliedOn ?? null,
             printedOn: info.printedOn ?? null,

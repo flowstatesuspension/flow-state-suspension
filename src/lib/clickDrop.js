@@ -38,20 +38,40 @@ export const fetchOrderStatuses = orderIdentifiers =>
   call({ action: 'statuses', orderIdentifiers })
 
 /**
- * How far along a parcel is, as far as Click & Drop knows.
+ * The tone for a tracking status Royal Mail did not enumerate.
  *
- * Which is only ever the order's own life — made, paid for, printed,
- * manifested, gone. Click & Drop has no endpoint for where the parcel is
- * now: no "in transit", no "delivered". That is Royal Mail's tracking
- * service, a different product with its own credentials, so the tracking
- * number here is a link out rather than a status we can read.
+ * The spec types shippingTrackingStatus as a plain string with no list of
+ * values, so matching on words is the honest approach: show whatever it says
+ * and colour what can be recognised.
+ */
+function trackingTone(status) {
+  const s = status.toLowerCase()
+  // Checked first: an attempted delivery contains the word "delivery" but is
+  // the opposite of good news — nobody in, and it goes back unless acted on.
+  if (/attempt|problem|delay|fail|return|refus|unable|held|retention/.test(s)) return 'amber'
+  if (/deliver(ed)?\b/.test(s) && !/ready|out for/.test(s)) return 'green'
+  if (/ready for delivery|out for delivery/.test(s)) return 'sky'
+  if (/transit|accepted|received|collected|despatch/.test(s)) return 'sky'
+  return 'slate'
+}
+
+/**
+ * How far along a parcel is.
  *
- * Read newest-event-first, because the dates accumulate rather than replace
+ * Royal Mail's own words when they have them — shippingDetails carries the
+ * tracking status that the Click & Drop portal shows along the top of an
+ * order, "In Transit" through "Delivered". Until the parcel is moving there
+ * is nothing to report but the order's own life, so that is the fallback,
+ * read newest-event-first because those dates accumulate rather than replace
  * each other.
  */
 export function postalStage(job, info) {
   if (!job?.clickdrop_order_id) return { key: 'none', label: 'Not sent', tone: 'slate' }
   if (!info) return { key: 'unknown', label: 'Order ' + job.clickdrop_order_id, tone: 'slate' }
+
+  const tracked = String(info.trackingStatus || '').trim()
+  if (tracked) return { key: 'tracked', label: tracked, tone: trackingTone(tracked) }
+
   if (info.shippedOn || info.despatchedByOtherCourierOn) return { key: 'gone', label: 'Despatched', tone: 'green' }
   if (info.manifestedOn) return { key: 'manifested', label: 'Manifested', tone: 'sky' }
   if (info.printedOn) return { key: 'printed', label: 'Label printed', tone: 'sky' }
