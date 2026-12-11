@@ -33,6 +33,32 @@ export const createOrder = order => call({ action: 'create', order })
 export const markDespatched = orderIdentifier => call({ action: 'despatch', orderIdentifier })
 export const fetchOrderStatus = orderIdentifier => call({ action: 'status', orderIdentifier })
 
+/** Every order's state in one call, for the Send It list. */
+export const fetchOrderStatuses = orderIdentifiers =>
+  call({ action: 'statuses', orderIdentifiers })
+
+/**
+ * How far along a parcel is, as far as Click & Drop knows.
+ *
+ * Which is only ever the order's own life — made, paid for, printed,
+ * manifested, gone. Click & Drop has no endpoint for where the parcel is
+ * now: no "in transit", no "delivered". That is Royal Mail's tracking
+ * service, a different product with its own credentials, so the tracking
+ * number here is a link out rather than a status we can read.
+ *
+ * Read newest-event-first, because the dates accumulate rather than replace
+ * each other.
+ */
+export function postalStage(job, info) {
+  if (!job?.clickdrop_order_id) return { key: 'none', label: 'Not sent', tone: 'slate' }
+  if (!info) return { key: 'unknown', label: 'Order ' + job.clickdrop_order_id, tone: 'slate' }
+  if (info.shippedOn || info.despatchedByOtherCourierOn) return { key: 'gone', label: 'Despatched', tone: 'green' }
+  if (info.manifestedOn) return { key: 'manifested', label: 'Manifested', tone: 'sky' }
+  if (info.printedOn) return { key: 'printed', label: 'Label printed', tone: 'sky' }
+  if (info.postageAppliedOn) return { key: 'paid', label: 'Postage bought', tone: 'sky' }
+  return { key: 'made', label: 'Waiting for postage', tone: 'amber' }
+}
+
 export const trackingUrl = n => `https://www.royalmail.com/track-your-item#/tracking-results/${encodeURIComponent(n)}`
 
 export const PACKAGE_FORMATS = [

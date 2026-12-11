@@ -231,6 +231,36 @@ export default async function handler(req, res) {
       })
     }
 
+    // ── Several orders at once, for the Send It list ────────────────────────
+    if (body.action === 'statuses') {
+      const ids = (Array.isArray(body.orderIdentifiers) ? body.orderIdentifiers : [])
+        .map(Number).filter(Number.isFinite)
+      if (!ids.length) return res.status(200).json({ orders: [] })
+
+      // The endpoint takes up to 100 identifiers separated by semicolons, so
+      // a whole screen of parcels costs one call rather than one each — and
+      // Royal Mail allow five calls a second.
+      const orders = []
+      for (let i = 0; i < ids.length; i += 100) {
+        const batch = ids.slice(i, i + 100)
+        const data = await royalMail(`/orders/${batch.join(';')}`)
+        for (const info of (Array.isArray(data) ? data : [data]).filter(Boolean)) {
+          orders.push({
+            orderIdentifier: info.orderIdentifier,
+            orderStatus: info.orderStatus ?? null,
+            trackingNumber: info.trackingNumber ?? null,
+            createdOn: info.createdOn ?? null,
+            postageAppliedOn: info.postageAppliedOn ?? null,
+            printedOn: info.printedOn ?? null,
+            manifestedOn: info.manifestedOn ?? null,
+            shippedOn: info.shippedOn ?? null,
+            despatchedByOtherCourierOn: info.despatchedByOtherCourierOn ?? null,
+          })
+        }
+      }
+      return res.status(200).json({ orders })
+    }
+
     // ── Mark an order despatched once it is in the post ─────────────────────
     if (body.action === 'despatch') {
       if (!body.orderIdentifier) return res.status(400).json({ error: 'No order identifier.' })

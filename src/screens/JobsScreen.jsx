@@ -7,6 +7,7 @@ import GanttWeekView from '../components/GanttWeekView'
 import MonthCalendar from '../components/MonthCalendar'
 import DayView from '../components/DayView'
 import JobModal from '../components/JobModal'
+import SendItList from '../components/SendItList'
 import JobSearch from '../components/JobSearch'
 
 function jobsInPeriod(jobs, calView, viewMode, dayAnchor, weekAnchor, monthAnchor) {
@@ -177,6 +178,7 @@ function TodoItemRow({ todo, onToggle, onEdit, onDelete }) {
 
 export default function JobsScreen({ jobs, customers, todos = [], bookingRequests = [], loading, saveJob, deleteJob, archiveJob, restoreJob, reorderJobs, addTodo, updateTodo, toggleTodo, deleteTodo, settings, onStartTimer, activeTimer, timerStopKey }) {
   const [calView, setCalView]       = useState('week')
+  const [sendIt, setSendIt]         = useState(false)
   const [viewMode, setViewMode]     = useState('work')
   const [selectedJob, setSelectedJob] = useState(null)
   const [showModal, setShowModal]   = useState(false)
@@ -193,6 +195,10 @@ export default function JobsScreen({ jobs, customers, todos = [], bookingRequest
   const periodJobs   = viewMode === 'work'
     ? visibleJobs(jobs, calView, viewMode, dayAnchor, weekAnchor, monthAnchor)
     : jobsInPeriod(jobs, calView, viewMode, dayAnchor, weekAnchor, monthAnchor)
+
+  // Parcels are counted across every job, not the period on screen: one
+  // posted a fortnight ago is still out there.
+  const postalCount = jobs.filter(j => j.delivery_method === 'postal' && !j.archived).length
 
   const activeJobs   = periodJobs.filter(j => !allComplete(j) && !allOnHold(j))
   const completeJobs = viewMode === 'work' ? periodJobs.filter(allComplete) : []
@@ -298,6 +304,18 @@ export default function JobsScreen({ jobs, customers, todos = [], bookingRequest
               ))}
             </div>
 
+            {postalCount > 0 && (
+              <button onClick={() => setSendIt(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 text-slate-400 active:bg-white/20"
+                aria-label="Send It parcels">
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
+                </svg>
+                Send It
+                <span className="text-[10px] font-bold text-slate-300">{postalCount}</span>
+              </button>
+            )}
+
             <button onClick={() => setSearching(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 text-slate-400 active:bg-white/20"
               aria-label="Search jobs">
@@ -371,6 +389,14 @@ export default function JobsScreen({ jobs, customers, todos = [], bookingRequest
         <JobModal job={selectedJob} customers={customers}
           onSave={saveJob} onDelete={deleteJob} onArchive={archiveJob} onRestore={restoreJob} onClose={closeModal} settings={settings}
           onStartTimer={onStartTimer} activeTimer={activeTimer} timerStopKey={timerStopKey} />
+      )}
+
+      {sendIt && (
+        <SendItList
+          jobs={jobs}
+          onOpenJob={job => { setSendIt(false); setSelectedJob(job); setShowModal(true) }}
+          onClose={() => setSendIt(false)}
+        />
       )}
     </div>
   )
