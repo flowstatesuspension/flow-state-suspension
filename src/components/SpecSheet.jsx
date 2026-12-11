@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
-import { loadSpecs, matchCards, searchCards, searchCodes, cardsForCode, flagsFor, brandKey } from '../lib/specs'
+import { loadSpecs, matchCards, searchCards, searchCodes, cardsForCode, flagsFor, brandKey,
+         brandList, cardsIn } from '../lib/specs'
 
 const LOCTITE = { blue: 'bg-blue-50 text-blue-700 border-blue-200', red: 'bg-red-50 text-red-700 border-red-200',
                   green: 'bg-green-50 text-green-700 border-green-200', purple: 'bg-purple-50 text-purple-700 border-purple-200' }
@@ -131,12 +132,17 @@ function CardView({ card, brands, units, onBack }) {
  * damper, air spring, chassis — so this lists rather than picks, and a
  * RockShox model code in the serial box names the card outright.
  */
+const CAT_LABEL = { fork: 'Forks', shock: 'Shocks', post: 'Seatposts' }
+
 export default function SpecSheet({ unit, settings, onClose }) {
   const [specs, setSpecs] = useState(null)
   const [error, setError] = useState(null)
   const [open, setOpen] = useState(null)
   const [query, setQuery] = useState('')
   const [allBrands, setAllBrands] = useState(false)
+  // Browsing the whole catalogue, rather than what this job points at.
+  // null = not browsing; { brand: null } = picking a brand; { brand, cat } = a list.
+  const [browse, setBrowse] = useState(null)
 
   const units = settings?.torqueUnits || 'both'
 
@@ -164,6 +170,11 @@ export default function SpecSheet({ unit, settings, onClose }) {
     () => (specs && typed ? searchCards(specs, typed, { brand: allBrands ? null : brandKey(brand) }) : null),
     [specs, typed, brand, allBrands])
   const flags = useMemo(() => (specs ? flagsFor(specs, brand, null) : []), [specs, brand])
+  const brands = useMemo(() => (specs ? brandList(specs) : []), [specs])
+  const browsed = useMemo(
+    () => (specs && browse?.brand && browse?.cat ? cardsIn(specs, browse.brand, browse.cat) : []),
+    [specs, browse])
+  const browsedBrand = browse?.brand ? brands.find(b => b.key === browse.brand) : null
 
   const list = found ?? matched
   const codeIds = new Set(byCode.map(x => x.card.id))
@@ -179,13 +190,83 @@ export default function SpecSheet({ unit, settings, onClose }) {
         <div className="flex items-center justify-between px-4 py-3 bg-slate-900 shrink-0 safe-top md:pt-3">
           <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-widest text-slate-400">Specs</p>
-            <p className="text-white font-bold text-sm truncate">{[brand, model].filter(Boolean).join(' ') || 'Unit'}</p>
+            <p className="text-white font-bold text-sm truncate">
+              {browse
+                ? (browsedBrand ? `${browsedBrand.name}${browse.cat ? ` · ${CAT_LABEL[browse.cat]}` : ''}` : 'Every brand')
+                : ([brand, model].filter(Boolean).join(' ') || 'Unit')}
+            </p>
           </div>
-          <button onClick={onClose} className="text-sky-300 font-medium text-sm shrink-0">Done</button>
+          <div className="flex items-center gap-3 shrink-0">
+            {!open && (
+              <button
+                onClick={() => { setBrowse(browse ? null : { brand: null, cat: null }); setQuery('') }}
+                className={`text-sm font-medium ${browse ? 'text-slate-300' : 'text-sky-300'}`}>
+                {browse ? 'This unit' : 'All'}
+              </button>
+            )}
+            <button onClick={onClose} className="text-sky-300 font-medium text-sm">Done</button>
+          </div>
         </div>
 
         {open ? (
           <CardView card={open} brands={specs?.brands} units={units} onBack={() => setOpen(null)} />
+        ) : browse ? (
+          <div className="flex-1 overflow-y-auto scrollbar-none p-3 space-y-2">
+            {!specs && <p className="text-xs text-slate-400 py-4 text-center">Loading the cards…</p>}
+
+            {specs && !browse.brand && (
+              <>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-0.5">Brands</p>
+                {brands.map(b => (
+                  <button key={b.key} onClick={() => setBrowse({ brand: b.key, cat: null })}
+                    className="w-full text-left bg-white rounded-xl border border-slate-200 px-3 py-2.5 active:bg-slate-100">
+                    <div className="flex items-baseline gap-2">
+                      <p className="flex-1 text-[13px] font-semibold text-slate-900">{b.name}</p>
+                      {b.years && <span className="text-[10px] text-slate-400 tabular-nums">{b.years}</span>}
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      {[[b.fork, 'fork'], [b.shock, 'shock'], [b.post, 'seatpost']]
+                        .filter(([n]) => n > 0)
+                        .map(([n, word]) => `${n} ${word}${n === 1 ? '' : 's'}`)
+                        .join(' · ')}
+                    </p>
+                  </button>
+                ))}
+              </>
+            )}
+
+            {specs && browse.brand && !browse.cat && (
+              <>
+                <button onClick={() => setBrowse({ brand: null, cat: null })}
+                  className="text-[11px] font-semibold text-sky-600 px-0.5">← Every brand</button>
+                {['fork', 'shock', 'post'].filter(c => browsedBrand?.[c] > 0).map(c => (
+                  <button key={c} onClick={() => setBrowse({ brand: browse.brand, cat: c })}
+                    className="w-full text-left bg-white rounded-xl border border-slate-200 px-3 py-3 active:bg-slate-100">
+                    <p className="text-[13px] font-semibold text-slate-900">{CAT_LABEL[c]}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">{browsedBrand[c]} cards</p>
+                  </button>
+                ))}
+              </>
+            )}
+
+            {specs && browse.brand && browse.cat && (
+              <>
+                <button onClick={() => setBrowse({ brand: browse.brand, cat: null })}
+                  className="text-[11px] font-semibold text-sky-600 px-0.5">← {browsedBrand?.name}</button>
+                {browsed.map(card => (
+                  <button key={card.id} onClick={() => setOpen(card)}
+                    className="w-full text-left bg-white rounded-xl border border-slate-200 px-3 py-2.5 active:bg-slate-100">
+                    <div className="flex items-baseline gap-2">
+                      <p className="flex-1 text-[13px] font-semibold text-slate-900 leading-tight">{card.name}</p>
+                      {card.years && <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">{card.years}</span>}
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-0.5">{card.family}</p>
+                    {card.meta && <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{card.meta}</p>}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
         ) : (
           <>
             {specs && (

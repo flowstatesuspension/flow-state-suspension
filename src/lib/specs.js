@@ -239,13 +239,50 @@ export function matchCards(specs, { brand, model, allBrands = false } = {}) {
     if (score > 0 && (card.to ?? 0) >= thisYear - 1) score += 4
     else if (score > 0 && (card.to ?? 0) >= thisYear - 5) score += 2
 
-    return { card, score }
+    // A card that names this model is about it. One that names none —
+    // "Flight Attendant forks", "Axles, remotes and adjusters" — applies
+    // across the family and belongs under the ones that are specific,
+    // however recent it is.
+    const specific = modelsNamedBy(card).length > 0
+
+    return { card, score, specific }
   })
 
   return scored
     .filter(s => s.score > 0)
-    .sort((a, b) => b.score - a.score || (b.card.to ?? 0) - (a.card.to ?? 0) || a.card.name.localeCompare(b.card.name))
+    .sort((a, b) =>
+      (b.specific ? 1 : 0) - (a.specific ? 1 : 0) ||
+      b.score - a.score ||
+      (b.card.to ?? 0) - (a.card.to ?? 0) ||
+      a.card.name.localeCompare(b.card.name))
     .map(s => s.card)
+}
+
+/** Brands that have cards, for browsing the lot. */
+export function brandList(specs) {
+  if (!specs?.cards) return []
+  const counts = {}
+  for (const card of specs.cards) {
+    const b = (counts[card.brand] ||= { key: card.brand, fork: 0, shock: 0, post: 0, total: 0 })
+    if (b[card.cat] !== undefined) b[card.cat]++
+    b.total++
+  }
+  return Object.values(counts)
+    .map(b => {
+      // Some brands put a description where the years go — "service guides",
+      // "oil & air chart and manuals". Only show it if it is actually years.
+      const years = specs.brands?.[b.key]?.years || ''
+      return { ...b, name: specs.brands?.[b.key]?.name || b.key, years: /\d{4}/.test(years) ? years : '' }
+    })
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
+}
+
+/** One brand's cards of one kind, newest first — for browsing, not matching. */
+export function cardsIn(specs, brand, cat) {
+  if (!specs?.cards) return []
+  return specs.cards
+    .filter(c => c.brand === brand && (!cat || c.cat === cat))
+    .sort((a, b) => (b.to ?? 0) - (a.to ?? 0) || a.name.localeCompare(b.name))
 }
 
 /** Free search across everything, for when the model name gets us nowhere. */
