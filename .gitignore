@@ -5,5 +5,3 @@ dist
 .DS_Store
 *.local
 .vercel
-public/ocr/worker.min.js
-public/ocr/tesseract-core-*.js

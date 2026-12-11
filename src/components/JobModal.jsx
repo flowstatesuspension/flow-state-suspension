@@ -5,8 +5,6 @@ import { getEntriesForUnit, updateEntryDuration, deleteEntry, formatHMS } from '
 import { waLink } from '../lib/phone'
 import ClickDropPanel from './ClickDropPanel'
 import SpecSheet from './SpecSheet'
-import SerialScanner from './SerialScanner'
-import { useCoarsePointer } from '../hooks/useCoarsePointer'
 
 const TODAY = format(new Date(), 'yyyy-MM-dd')
 
@@ -83,8 +81,6 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
   const [specUnit, setSpecUnit] = useState(null)
   // Which unit is having its serial scanned. Touch only: a camera button on a
   // laptop is a button that opens a webcam pointed at your face.
-  const [scanningUnit, setScanningUnit] = useState(null)
-  const onPhone = useCoarsePointer()
 
   async function loadEntriesForUnit(unitId) {
     const entries = await getEntriesForUnit(unitId)
@@ -437,16 +433,6 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
                     )}
                     <div className="relative">
                       <input value={unit.serial_number} onChange={e => setUnitField(idx, 'serial_number', e.target.value)} placeholder="Serial" className="input w-full pr-8" />
-                      {!unit.serial_number && onPhone && (
-                        <button type="button" onClick={() => setScanningUnit(idx)}
-                          aria-label="Scan the serial with the camera" title="Scan with the camera"
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-slate-400 active:text-sky-600">
-                          <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z" />
-                          </svg>
-                        </button>
-                      )}
                       {unit.serial_number && (
                         <button type="button" onClick={() => {
                           navigator.clipboard.writeText(unit.serial_number)
@@ -708,12 +694,6 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
         <SpecSheet unit={specUnit} settings={settings} onClose={() => setSpecUnit(null)} />
       )}
 
-      {scanningUnit !== null && (
-        <SerialScanner
-          onClose={() => setScanningUnit(null)}
-          onFound={text => { setUnitField(scanningUnit, 'serial_number', text); setScanningUnit(null) }}
-        />
-      )}
     </div>
   )
 }
