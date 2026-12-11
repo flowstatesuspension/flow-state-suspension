@@ -152,6 +152,21 @@ function modelsNamedBy(card) {
   return namesFound(card.name, parts)
 }
 
+/**
+ * Cards that are never the reason you opened the sheet.
+ *
+ * The electronic systems, because most of what comes in is not electronic,
+ * and they name their model — "Super Deluxe Ultimate Flight Attendant" — so
+ * they would otherwise sort as specific cards near the top. And Fox's axles
+ * and mud guards, which are real cards but not what you want first when a
+ * fork is in bits on the bench.
+ *
+ * Matched on the card's name, not its family: Fox file the LIVE Valve shock
+ * under "DPX2, LIVE Valve and VAN", and a DPX2 should still get its own card
+ * at the top.
+ */
+const SIDESHOW = /flight attendant|live valve|\baxles\b|\bmud guards\b/i
+
 // Fox put the chassis in the card's name — "36 FLOAT NA2", "38 FLOAT NA2" —
 // and a damper card names every size it fits, or none at all when it fits
 // the lot. A number is not a word: without this, a 36 answers with the 38.
@@ -312,20 +327,15 @@ function rank(cards, brand, model, terms) {
     // however recent it is.
     const specific = modelsNamedBy(card).length > 0
 
-    // Flight Attendant is the electronic one, and most of what comes in is
-    // not. It names its model — "Super Deluxe Ultimate Flight Attendant" —
-    // so being specific would otherwise put it near the top. Bottom of the
-    // list on every lookup, fork or shock; searching for it by name still
-    // finds it.
-    const flightAttendant = /flight attendant/i.test(card.name)
+    const sideshow = SIDESHOW.test(card.name)
 
-    return { card, score, specific, flightAttendant }
+    return { card, score, specific, sideshow }
   })
 
   return scored
     .filter(s => s.score > 0)
     .sort((a, b) =>
-      (a.flightAttendant ? 1 : 0) - (b.flightAttendant ? 1 : 0) ||
+      (a.sideshow ? 1 : 0) - (b.sideshow ? 1 : 0) ||
       (b.specific ? 1 : 0) - (a.specific ? 1 : 0) ||
       b.score - a.score ||
       (b.card.to ?? 0) - (a.card.to ?? 0) ||
