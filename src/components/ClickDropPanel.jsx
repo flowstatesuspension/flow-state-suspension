@@ -63,6 +63,42 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
   const [copied, setCopied] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [linkId, setLinkId] = useState('')
+  const [linking, setLinking] = useState(false)
+  const [linkError, setLinkError] = useState(null)
+
+  /**
+   * Attach an order that already exists in Click & Drop.
+   *
+   * For a parcel booked in the portal rather than from here, or one whose
+   * number was cleared and is wanted back. The number is checked against
+   * Royal Mail before it is written, so a typo does not leave the job
+   * pointing at a parcel that is not yours.
+   */
+  async function linkExisting() {
+    const id = Number(String(linkId).trim())
+    if (!Number.isFinite(id) || id <= 0) {
+      setLinkError('That is not an order number.')
+      return
+    }
+    setLinking(true)
+    setLinkError(null)
+    try {
+      const info = await fetchOrderStatus(id)
+      const result = { orderIdentifier: info.orderIdentifier ?? id, trackingNumber: info.trackingNumber || null }
+      await recordOrderOnJob(job.id, result)
+      setSent(result)
+      setPrintedOn(info.printedOn || info.shippedOn || null)
+      setChecked(true)
+      setLinkId('')
+    } catch (e) {
+      setLinkError(/does not exist|no order/i.test(e.message)
+        ? `Click & Drop has no order ${id}.`
+        : e.message)
+    } finally {
+      setLinking(false)
+    }
+  }
 
   // Royal Mail says this when the order has been deleted at their end. The
   // job still holds its number, and nothing will make a new one until that
@@ -467,6 +503,27 @@ export default function ClickDropPanel({ job, address, customerName, email, phon
           <p className="text-[10px] text-slate-400 text-center">
             Creates the order only. Nothing is paid for until you buy the label in Click &amp; Drop.
           </p>
+
+          <div className="pt-2 mt-1 border-t border-violet-100">
+            <p className="text-[10px] text-slate-400 mb-1.5">
+              Already made this one in Click &amp; Drop? Put its order number here instead.
+            </p>
+            <div className="flex gap-2">
+              <input
+                value={linkId}
+                onChange={e => { setLinkId(e.target.value.replace(/[^0-9]/g, '')); setLinkError(null) }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); linkExisting() } }}
+                inputMode="numeric"
+                placeholder="Order number"
+                className="input flex-1 text-[13px]"
+              />
+              <button type="button" onClick={linkExisting} disabled={!linkId || linking}
+                className="px-3 rounded-lg text-[12px] font-bold text-violet-700 bg-violet-50 border border-violet-200 active:bg-violet-100 disabled:opacity-40">
+                {linking ? 'Checking…' : 'Link'}
+              </button>
+            </div>
+            {linkError && <p className="text-[11px] text-red-600 mt-1.5">{linkError}</p>}
+          </div>
         </div>
       )}
     </div>
