@@ -104,6 +104,45 @@ const tokenise = s => String(s || '')
 
 const codeText = v => String(v || '').toUpperCase().replace(/\s+/g, '')
 
+const wordIn = (haystack, word) =>
+  new RegExp(`(^|[^0-9a-z])${word}([^0-9a-z]|$)`).test(haystack)
+
+/**
+ * Which models a card is actually about.
+ *
+ * The family is a heading over a whole shelf — "Pike, Lyrik, ZEB, Revelation
+ * and Yari" sits above every card in it, the Pike DJ one included. The card's
+ * own name is the statement of what it covers. So when a name picks models
+ * out of its family, those are the only ones it is for; when it names none
+ * ("Flight Attendant forks"), it applies across the family.
+ *
+ * Returns an empty array for a card that is family-wide.
+ */
+function modelsNamedBy(card) {
+  const family = String(card.family || '').toLowerCase()
+  if (!family) return []
+  const name = String(card.name || '').toLowerCase()
+  return family
+    .split(/,|\band\b/)
+    .map(part => part.trim())
+    .filter(part => part.length > 1)
+    .filter(model => wordIn(name, model))
+}
+
+/**
+ * Is this card for the thing being looked up?
+ *
+ * False only when the card names other models of its family and not this one
+ * — a Pike DJ card has no business appearing for a ZEB, however much of the
+ * family heading it shares.
+ */
+function cardCoversModel(card, terms) {
+  if (!terms.length) return true
+  const named = modelsNamedBy(card)
+  if (!named.length) return true
+  return named.some(model => terms.some(t => t === model || wordIn(model, t)))
+}
+
 function cardsForHits(specs, table, codes) {
   const out = []
   for (const code of codes) {
@@ -169,7 +208,7 @@ export function matchCards(specs, { brand, model, allBrands = false } = {}) {
   const terms = tokenise(model)
   const pool = key && !allBrands ? specs.cards.filter(c => c.brand === key) : specs.cards
 
-  const scored = pool.map(card => {
+  const scored = pool.filter(card => cardCoversModel(card, terms)).map(card => {
     const name = card.name.toLowerCase()
     const hay = `${name} ${card.family || ''} ${card.search || ''}`.toLowerCase()
     let score = 0
@@ -204,7 +243,8 @@ export function searchCards(specs, query, { brand = null } = {}) {
   // A model code is not words — it is matched against the code table instead,
   // and dragging its fragments through this would return noise.
   if (/^[a-z]{2}-/i.test(query.trim())) return []
-  const pool = brand ? specs.cards.filter(c => c.brand === brand) : specs.cards
+  const pool = (brand ? specs.cards.filter(c => c.brand === brand) : specs.cards)
+    .filter(card => cardCoversModel(card, terms))
   return pool
     .map(card => {
       const hay = `${card.name} ${card.family || ''} ${card.search || ''}`.toLowerCase()
