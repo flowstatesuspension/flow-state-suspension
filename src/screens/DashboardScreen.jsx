@@ -492,8 +492,11 @@ function buildStockGroups(jobs) {
         const brand = u.brand || 'Unknown'
         const model = u.model?.trim() || 'Unknown'
         if (!byBrand[brand]) byBrand[brand] = {}
-        if (!byBrand[brand][model]) byBrand[brand][model] = []
-        if (!byBrand[brand][model].find(j => j.id === job.id)) byBrand[brand][model].push(job)
+        // Count every unit (a job can hold several of the same model), but list each job once for the pill tap
+        if (!byBrand[brand][model]) byBrand[brand][model] = { jobs: [], units: 0 }
+        const group = byBrand[brand][model]
+        group.units += 1
+        if (!group.jobs.find(j => j.id === job.id)) group.jobs.push(job)
       })
     })
   return byBrand
@@ -529,12 +532,12 @@ function StockView({ weekJobs, allJobs, scope, onScopeChange, onPillClick }) {
             <div key={brand}>
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1">{brand}</p>
               <div className="flex flex-wrap gap-1.5">
-                {Object.entries(models).sort(([, a], [, b]) => b.length - a.length).map(([model, modelJobs]) => (
+                {Object.entries(models).sort(([, a], [, b]) => b.units - a.units).map(([model, group]) => (
                   <button key={model}
-                    onClick={() => onPillClick(modelJobs, `${brand} ${model}`)}
+                    onClick={() => onPillClick(group.jobs, `${brand} ${model}`)}
                     className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 active:bg-slate-100">
                     <span className="text-xs text-slate-700 font-medium">{model}</span>
-                    <span className="text-[10px] font-bold text-slate-400">×{modelJobs.length}</span>
+                    <span className="text-[10px] font-bold text-slate-400">×{group.units}</span>
                   </button>
                 ))}
               </div>
