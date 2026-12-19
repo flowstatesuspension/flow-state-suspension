@@ -177,7 +177,7 @@ function TodoItemRow({ todo, onToggle, onEdit, onDelete }) {
   )
 }
 
-export default function JobsScreen({ jobs, customers, todos = [], bookingRequests = [], loading, saveJob, deleteJob, archiveJob, restoreJob, reorderJobs, addTodo, updateTodo, toggleTodo, deleteTodo, settings, onStartTimer, activeTimer, timerStopKey }) {
+export default function JobsScreen({ jobs, customers, todos = [], bookingRequests = [], loading, saveJob, deleteJob, archiveJob, restoreJob, reorderJobs, addTodo, updateTodo, toggleTodo, deleteTodo, settings, onStartTimer, activeTimer, timerStopKey, openJobId, onOpenedJob }) {
   const [calView, setCalView]       = useState('week')
   const [sendIt, setSendIt]         = useState(false)
   const [viewMode, setViewMode]     = useState('work')
@@ -269,6 +269,15 @@ export default function JobsScreen({ jobs, customers, todos = [], bookingRequest
   }
   function openJob(job) { setSelectedJob(job); setShowModal(true) }
   function closeModal() { setShowModal(false); setSelectedJob(null) }
+
+  // Deep link: /?job=<id> (from the Home Screen widget) opens that job once the jobs have loaded
+  useEffect(() => {
+    if (!openJobId || !jobs.length) return
+    const job = jobs.find(j => j.id === openJobId)
+    if (job) openJob(job)
+    onOpenedJob?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openJobId, jobs])
 
   return (
     <div className="flex flex-col h-full">

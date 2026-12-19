@@ -63,7 +63,16 @@ function TodoAlertModal({ todos, onToggle, onClose }) {
 }
 
 function MainApp() {
-  const [activeTab, setActiveTab] = useState('dashboard')
+  // A link like /?job=<id> (the Home Screen widget) lands on Jobs with that job open
+  const [linkJobId, setLinkJobId] = useState(() =>
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('job') : null)
+  const [activeTab, setActiveTab] = useState(linkJobId ? 'jobs' : 'dashboard')
+  function clearLinkJob() {
+    setLinkJobId(null)
+    const url = new URL(window.location.href)
+    url.searchParams.delete('job')
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+  }
   const data = useData()
   const { settings, updateSettings } = useSettings()
   const [activeTimer, setActiveTimer] = useState(null) // { job, unit, entryId, startedAt }
@@ -254,7 +263,7 @@ function MainApp() {
   return (
     <div className="flex flex-col bg-slate-50" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 'calc(-1 * env(safe-area-inset-bottom))' }}>
       <div className="flex-1 min-h-0" style={{ overflow: 'clip' }}>
-        {activeTab === 'jobs'      && <JobsScreen      {...data} settings={enrichedSettings} {...timerProps} {...todoProps} />}
+        {activeTab === 'jobs'      && <JobsScreen      {...data} settings={enrichedSettings} {...timerProps} {...todoProps} openJobId={linkJobId} onOpenedJob={clearLinkJob} />}
         {activeTab === 'customers' && <CustomersScreen {...data} onTabChange={setActiveTab} />}
         {activeTab === 'dashboard' && <DashboardScreen {...data} settings={enrichedSettings} refresh={data.refresh} {...timerProps} {...todoProps} />}
         {activeTab === 'autobook'  && <AutoBookScreen  {...data} settings={enrichedSettings} {...timerProps} />}
