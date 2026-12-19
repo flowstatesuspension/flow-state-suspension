@@ -191,7 +191,7 @@ export default function JobModal({ job, customers, onSave, onDelete, onArchive, 
       className="fixed inset-0 z-50 flex flex-col justify-end md:justify-center md:items-center bg-black/50"
       onClick={e => e.target === e.currentTarget && onClose()}
     >
-      <div className="bg-white rounded-t-2xl md:rounded-2xl flex flex-col max-h-[92vh] md:max-h-[88vh] w-full md:w-[480px] md:shadow-2xl">
+      <div className="bg-white rounded-t-2xl md:rounded-2xl flex flex-col max-h-[92dvh] md:max-h-[88dvh] w-full md:w-[480px] md:shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 shrink-0 safe-top md:pt-3">
           <button onClick={onClose} className="text-sky-600 font-medium text-sm">Cancel</button>
